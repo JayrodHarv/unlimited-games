@@ -112,7 +112,6 @@ dialog::backdrop { background: #0009; }
 .session-reference details { background: #19212e; border: 1px solid #303b4c; border-radius: 9px; padding: 10px 14px; min-width: 0; }
 .session-reference summary { color: #d6e0ee; font-size: .9rem; font-weight: 600; }
 #move-count { margin-left: 5px; color: #aab6c9; font-weight: 400; }
-#opening-scene { margin: 12px 0 0; color: #aab6c9; font-size: .85rem; }
 #moves { list-style: none; margin: 0; padding: 0; max-height: 60vh; overflow-y: auto; }
 #moves li:last-child { border-bottom: 0; }
 #moves strong { color: #a7e2c7; font-size: .85rem; }

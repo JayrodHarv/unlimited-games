@@ -131,8 +131,9 @@ class AppTest(unittest.TestCase):
         self.assertEqual(response.json["game"]["moves"][0]["referee_state"], "Moved")
 
     @patch.dict("os.environ", {"FAL_KEY": "test-key"})
+    @patch("app.scene_service.scene_has_text", return_value=False)
     @patch("app.scene_service.describe_scene")
-    def test_scene_persists_and_reuses_unchanged_image(self, describe):
+    def test_scene_persists_and_reuses_unchanged_image(self, describe, has_text):
         import sys
         game = self.create_game()
         url = f"/api/games/{game['id']}/scene"
@@ -140,8 +141,17 @@ class AppTest(unittest.TestCase):
         fal.subscribe.return_value = {"images": [{"url": "data:image/jpeg;base64,YWJj"}]}
         describe.return_value = {"changed": True, "description": "A detective in a hall"}
         with patch.dict(sys.modules, {"fal_client": fal}):
+            has_text.return_value = True
+            blocked = self.client.post(url)
+            self.assertEqual(blocked.status_code, 502)
+            self.assertIn("contained readable text", blocked.json["error"])
+            self.assertEqual(self.client.get(url + "s").json["scenes"], [])
+            self.assertEqual(fal.subscribe.call_count, 2)
+            has_text.side_effect = [True, False]
+            fal.subscribe.reset_mock()
             first = self.client.post(url)
             self.assertEqual(first.status_code, 200)
+            self.assertEqual(fal.subscribe.call_count, 2)
             self.assertEqual(first.json["scene"]["description"], "A detective in a hall")
             self.client.post(f"/api/games/{game['id']}/moves", json={"player": "Ada", "action": "Ask a question"})
             describe.return_value = {"changed": False, "description": "Same hall"}
@@ -149,7 +159,7 @@ class AppTest(unittest.TestCase):
             self.assertEqual(second.status_code, 200)
             self.assertEqual(second.json["scene"]["image_data"], first.json["scene"]["image_data"])
             self.assertEqual(second.json["scene"]["turn_number"], 1)
-            self.assertEqual(fal.subscribe.call_count, 1)
+            self.assertEqual(fal.subscribe.call_count, 2)
             history = self.client.get(url + "s").json["scenes"]
             self.assertEqual([item["turn_number"] for item in history], [0, 1])
             self.assertEqual(history[0]["image_id"], history[1]["image_id"])
@@ -157,12 +167,33 @@ class AppTest(unittest.TestCase):
             self.assertEqual(image.data, b"abc")
             restarted = create_app(self.path).test_client()
             self.assertEqual(restarted.get(url + "s").json["scenes"], history)
+            self.client.post(f"/api/games/{game['id']}/moves", json={"player": "Lin", "action": "Enter the study"})
+            describe.return_value = {"changed": True, "description": "A study"}
+            has_text.side_effect = None
+            has_text.return_value = True
+            fallback = self.client.post(url)
+            self.assertEqual(fallback.status_code, 200)
+            self.assertEqual(fallback.json["scene"]["turn_number"], 2)
+            self.assertEqual(fallback.json["scene"]["image_id"], history[1]["image_id"])
+            self.assertEqual(fal.subscribe.call_count, 4)
+            failed_retry = self.client.post(url, json={"retry": True})
+            self.assertEqual(failed_retry.status_code, 502)
+            self.assertEqual(self.client.get(url).json["scene"]["image_id"], history[1]["image_id"])
+            has_text.return_value = False
+            describe.return_value = {"changed": False, "description": "A study"}
+            retried = self.client.post(url, json={"retry": True})
+            self.assertEqual(retried.status_code, 200)
+            updated = self.client.get(url + "s").json["scenes"]
+            self.assertEqual(updated[:2], history)
+            self.assertEqual(updated[-1]["image_id"], retried.json["scene"]["image_id"])
+            self.assertNotEqual(updated[-1]["image_id"], history[1]["image_id"])
             self.assertEqual(self.client.delete(f"/api/games/{game['id']}").status_code, 200)
 
     @patch.dict("os.environ", {"FAL_KEY": "test-key"})
+    @patch("app.scene_service.scene_has_text", return_value=False)
     @patch("app.scene_service.urlopen")
     @patch("app.scene_service.describe_scene")
-    def test_history_generates_old_turns_without_future_moves(self, describe, download):
+    def test_history_generates_old_turns_without_future_moves(self, describe, download, has_text):
         import sys
         game = self.create_game()
         move_url = f"/api/games/{game['id']}/moves"
@@ -183,6 +214,7 @@ class AppTest(unittest.TestCase):
             history = self.client.get(f"/api/games/{game['id']}/scenes").json["scenes"]
             self.assertEqual([item["turn_number"] for item in history], [0, 1, 2])
             self.assertEqual(len({item["image_id"] for item in history}), 3)
+            self.assertEqual(has_text.call_count, 3)
             image = self.client.get(f"/api/games/{game['id']}/scene-images/{history[-1]['image_id']}")
             self.assertEqual(image.data, b"abc")
 
