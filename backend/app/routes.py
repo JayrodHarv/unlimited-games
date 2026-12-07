@@ -1,4 +1,4 @@
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, Response, jsonify, request
 from werkzeug.exceptions import BadRequest
 
 from . import game_service
@@ -39,6 +39,12 @@ def get_game(game_id):
 def move(game_id):
     result = game_service.record_move(game_id, body())
     return jsonify(result), 201 if result["ruling"]["accepted"] else 200
+
+
+@api.post("/games/<int:game_id>/moves/<int:turn_number>/audio")
+def move_audio(game_id, turn_number):
+    from .narration_service import turn_audio
+    return Response(turn_audio(game_id, turn_number), mimetype="audio/wav")
 
 
 @api.post("/games/<int:game_id>/status")

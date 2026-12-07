@@ -88,6 +88,12 @@
               <p class="eyebrow" id="latest-label" hidden></p>
               <h2 id="latest-heading">Ready to play</h2>
               <p id="latest-action" class="preserve">Open the rules to get set up, then record the first move.</p>
+              <div id="turn-narration" hidden>
+                <button id="play-narration" type="button" aria-describedby="narration-disclosure">Play narration</button>
+                <audio id="narration-audio" controls hidden aria-label="Turn narration" aria-describedby="narration-disclosure"></audio>
+                <p id="narration-disclosure" class="note">AI-generated narration</p>
+                <p id="narration-status" class="note" role="status"></p>
+              </div>
               <p id="scene-status" class="note" role="status"></p>
               <button id="scene-retry" type="button" hidden>Retry scene image</button>
             </div>

@@ -10,6 +10,8 @@ services:
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4o-mini}
       OPENAI_NARRATOR_MODEL: ${OPENAI_NARRATOR_MODEL:-}
+      OPENAI_TTS_MODEL: ${OPENAI_TTS_MODEL:-gpt-4o-mini-tts}
+      OPENAI_TTS_VOICE: ${OPENAI_TTS_VOICE:-cedar}
       OPENAI_REASONING_EFFORT: ${OPENAI_REASONING_EFFORT:-}
     volumes:
       - game-data:/app/data

@@ -6,8 +6,10 @@ let draft = null;
 let savedIdeaId = null;
 let sceneGeneration = null;
 let sceneRequest = 0;
+let narrationRequest = 0;
 
 function showView(id) {
+  if (id !== "active-game" && !$("active-game").hidden) resetNarrationPlayer();
   for (const view of views) view.hidden = view.id !== id;
   $("resume-session").hidden = !activeGame || id === "active-game";
   $("draft-link").hidden = !draft || Boolean(savedIdeaId);
@@ -120,6 +122,61 @@ $("scene-retry").addEventListener("click", () => {
   if (activeGame) refreshScene(activeGame.id, true);
 });
 
+function resetNarrationPlayer() {
+  narrationRequest++;
+  const audio = $("narration-audio");
+  if (audio.hasAttribute("src")) {
+    const url = audio.src;
+    audio.removeAttribute("src");
+    audio.load();
+    URL.revokeObjectURL(url);
+  }
+  audio.hidden = true;
+  $("play-narration").hidden = false;
+  $("play-narration").removeAttribute("aria-disabled");
+  $("narration-status").textContent = "";
+}
+
+$("play-narration").addEventListener("click", async () => {
+  const button = $("play-narration");
+  const turn = activeGame?.moves.at(-1);
+  if (!turn?.referee_response || button.getAttribute("aria-disabled") === "true") return;
+  const requestId = ++narrationRequest;
+  const status = $("narration-status");
+  button.setAttribute("aria-disabled", "true");
+  status.textContent = "Preparing narration…";
+  try {
+    const response = await fetch(`/api/games/${activeGame.id}/moves/${turn.turn_number}/audio`, { method: "POST" });
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({}));
+      throw new Error(error.error || "Could not load narration audio. Please try again.");
+    }
+    const speech = await response.blob();
+    if (requestId !== narrationRequest) return;
+    const audio = $("narration-audio");
+    audio.src = URL.createObjectURL(speech);
+    audio.hidden = false;
+    if (document.activeElement === button) audio.focus();
+    button.hidden = true;
+    status.textContent = "";
+    try {
+      await audio.play();
+    } catch {
+      if (requestId === narrationRequest) status.textContent = "Use the audio player to start playback.";
+    }
+  } catch (error) {
+    if (requestId === narrationRequest) status.textContent = error.message;
+  } finally {
+    if (requestId === narrationRequest) button.removeAttribute("aria-disabled");
+  }
+});
+
+$("narration-audio").addEventListener("error", () => {
+  if (!$("narration-audio").hasAttribute("src")) return;
+  resetNarrationPlayer();
+  $("narration-status").textContent = "Could not play narration audio. Please try again.";
+});
+
 function renderGame(game, focusTitle = false) {
   const changedGame = activeGame?.id !== game.id;
   const opening = changedGame || $("active-game").hidden;
@@ -129,6 +186,8 @@ function renderGame(game, focusTitle = false) {
     $("game-status").hidden = true;
     $("game-status-items").replaceChildren();
   }
+  const latest = game.moves.at(-1);
+  if (changedGame || latest?.id !== activeGame?.moves.at(-1)?.id) resetNarrationPlayer();
   activeGame = game;
   showView("active-game");
   if (changedGame) {
@@ -161,7 +220,7 @@ function renderGame(game, focusTitle = false) {
   // Preserve the player's choice during updates to the same session.
   if (!changedGame && game.players.includes(selectedPlayer)) $("player").value = selectedPlayer;
 
-  const latest = game.moves.at(-1);
+  $("turn-narration").hidden = !latest?.referee_response?.trim();
   $("turn-number").textContent = (latest?.turn_number ?? 0) + 1;
   $("latest-label").hidden = !latest;
   $("latest-label").textContent = latest ? `Latest move · Turn ${latest.turn_number} · ${latest.player}` : "";

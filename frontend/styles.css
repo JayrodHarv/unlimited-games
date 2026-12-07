@@ -100,6 +100,12 @@ dialog::backdrop { background: #0009; }
 .turn-stage .eyebrow { margin: 0 0 6px; text-transform: uppercase; }
 .turn-stage h2 { margin: 0; font-size: 1.4rem; overflow-wrap: anywhere; }
 #latest-action { margin: 6px 0 0; max-height: 11rem; overflow: auto; color: #d3dfea; }
+#turn-narration { margin-top: 12px; }
+#play-narration { margin: 0; padding: 7px 10px; font-size: .85rem; }
+#play-narration[aria-disabled="true"] { opacity: .5; cursor: wait; }
+#narration-audio { display: block; max-width: 100%; }
+#narration-disclosure, #narration-status { margin: 4px 0 0; }
+#narration-status:empty { margin: 0; }
 #scene-image { display: block; width: 100%; height: auto; max-height: 560px; object-fit: contain; border-radius: 8px; margin-bottom: 16px; }
 #scene-status { margin: 10px 0 0; }
 #scene-status:empty { margin: 0; }

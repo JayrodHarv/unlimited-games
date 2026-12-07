@@ -67,6 +67,16 @@ Refereeing and narration also send the session rules, player names, move history
 and proposed move. Set `OPENAI_NARRATOR_MODEL` to use a different model for
 narration; otherwise it uses `OPENAI_MODEL`.
 
+### Spoken narration
+
+After an accepted turn, click **Play narration** beside **What happened**.
+The first click sends the saved turn narration to OpenAI and stores the
+generated audio in the game database. Replays load that saved audio.
+`OPENAI_TTS_MODEL` defaults to `gpt-4o-mini-tts` and `OPENAI_TTS_VOICE`
+defaults to `cedar`. Both can be set in `.env` and use the existing
+`OPENAI_API_KEY`. OpenAI has scheduled this Speech API model to shut down
+on January 6, 2027. Saved audio can still be replayed afterward.
+
 The adapter uses [OpenAI JSON mode](https://developers.openai.com/api/docs/guides/structured-outputs?api-mode=chat)
 and validates every required field before showing the result. Provider errors,
 timeouts, incomplete responses, and malformed definitions leave the current draft

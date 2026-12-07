@@ -1,9 +1,12 @@
+import io
 import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch, MagicMock
 import json
+import wave
+from urllib.error import URLError
 
 from werkzeug.exceptions import BadGateway
 
@@ -36,6 +39,35 @@ class AppTest(unittest.TestCase):
         self.dotenv.assert_called_once_with(
             Path(__file__).resolve().parents[2] / ".env", override=False
         )
+
+    @patch.dict("os.environ", {"OPENAI_API_KEY": "test-key", "OPENAI_TTS_MODEL": "gpt-4o-mini-tts",
+                               "OPENAI_TTS_VOICE": "cedar"})
+    @patch("app.narration_service.urlopen")
+    def test_turn_audio_retries_and_caches_saved_narration(self, speech):
+        game = self.create_game()
+        url = f"/api/games/{game['id']}/moves"
+        audio_url = url + "/1/audio"
+        self.assertEqual(self.client.post(audio_url).status_code, 404)
+        self.client.post(url, json={"player": "Ada", "action": "Open the door"})
+        speech.side_effect = URLError("temporarily unavailable")
+        self.assertEqual(self.client.post(audio_url).status_code, 502)
+        speech.side_effect = None
+        speech.return_value.__enter__.return_value.read.return_value = b"\x00\x00" * 240
+        result = self.client.post(audio_url)
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(result.mimetype, "audio/wav")
+        with wave.open(io.BytesIO(result.data), "rb") as audio:
+            self.assertEqual(audio.getframerate(), 24000)
+            self.assertEqual(audio.getnframes(), 240)
+        payload = json.loads(speech.call_args.args[0].data)
+        self.assertEqual(payload["input"], "The door opens.")
+        self.assertEqual(payload["model"], "gpt-4o-mini-tts")
+        self.assertEqual(payload["voice"], "cedar")
+        restarted = create_app(self.path).test_client()
+        self.assertEqual(restarted.post(audio_url).data, result.data)
+        self.assertEqual(speech.call_count, 2)
+        self.assertEqual(self.client.delete(f"/api/games/{game['id']}").status_code, 200)
+        self.assertEqual(self.client.post(audio_url).status_code, 404)
 
     def create_game(self):
         response = self.client.post("/api/games", json={

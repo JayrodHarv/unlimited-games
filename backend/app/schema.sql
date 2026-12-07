@@ -22,6 +22,11 @@ CREATE TABLE IF NOT EXISTS ideas (
     definition_json TEXT NOT NULL,
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
 );
+
+CREATE TABLE IF NOT EXISTS move_audio (
+    move_id INTEGER PRIMARY KEY REFERENCES moves(id) ON DELETE CASCADE,
+    audio_data BLOB NOT NULL
+);
 CREATE TABLE IF NOT EXISTS idea_instances (
     game_id INTEGER PRIMARY KEY REFERENCES games(id),
     idea_id INTEGER NOT NULL REFERENCES ideas(id)
