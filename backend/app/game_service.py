@@ -180,4 +180,4 @@ def delete_game(game_id):
         connection.execute("DELETE FROM scenes WHERE game_id = ?", (game_id,))
         connection.execute("DELETE FROM moves WHERE game_id = ?", (game_id,))
         connection.execute("DELETE FROM idea_instances WHERE game_id = ?", (game_id,))
-        connection.execute("DELETE FROM games WHERE id = ?", (game_id,))
+        connection.execute("DELETE FROM games WHERE id = ?", (game_id,))
