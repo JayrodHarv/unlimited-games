@@ -1,16 +1,19 @@
 """Generate and persist the current scene independently of turn processing."""
+import base64
 import json
 import os
 import threading
 from urllib.request import Request, urlopen
 from urllib.error import URLError
 
+from flask import current_app
 from werkzeug.exceptions import BadGateway, Conflict, ServiceUnavailable
 from .db import get_db
 from .game_service import get_game
 
 _in_progress = set()
 _guard = threading.Lock()
+_image_size_limit = 9_000_000
 
 
 def scene_history(game_id):
@@ -89,13 +92,42 @@ def update_scene(game_id):
             try:
                 import fal_client
                 result = fal_client.subscribe("fal-ai/flux-2/turbo", arguments={
-                    "prompt": "Cinematic game scene, no text or captions. " + scene["description"],
-                    "image_size": "landscape_4_3", "num_images": 1, "sync_mode": True,
+                    "prompt": ("Stylized 2D adventure game illustration, bold silhouettes, flat colors, "
+                               "simple shapes, minimal detail, no text or captions. " + scene["description"]),
+                    "image_size": {"width": 704, "height": 528}, "num_images": 1, "sync_mode": True,
+                    "enable_prompt_expansion": False,
                     "output_format": "jpeg"})
                 image = result["images"][0]["url"]
-                if not isinstance(image, str) or not image.startswith("data:image/") or len(image) > 12000000:
+                if isinstance(image, str) and image.startswith("https://"):
+                    with urlopen(image, timeout=15) as response:
+                        if not response.geturl().startswith("https://"):
+                            raise ValueError("Invalid image download URL")
+                        mime_type = response.headers.get_content_type()
+                        image_bytes = response.read(_image_size_limit + 1)
+                    if mime_type not in {"image/jpeg", "image/png", "image/webp"} or not 0 < len(image_bytes) <= _image_size_limit:
+                        raise ValueError("Invalid downloaded image")
+                    image = f"data:{mime_type};base64,{base64.b64encode(image_bytes).decode('ascii')}"
+                if not isinstance(image, str) or not image.startswith("data:image/") or len(image) > 12_000_100:
                     raise ValueError("Invalid image")
-            except Exception:
+            except Exception as error:
+                status = getattr(error, "status_code", None)
+                error_type = getattr(error, "error_type", None)
+                response = getattr(error, "response", None)
+                if status == 422 and response is not None:
+                    try:
+                        detail = response.json().get("detail")
+                        if isinstance(detail, list) and detail and isinstance(detail[0], dict):
+                            error_type = detail[0].get("type") or error_type
+                    except (ValueError, AttributeError):
+                        pass
+                current_app.logger.warning("Scene image request failed for game %s (%s, status=%s, type=%s)",
+                                           game_id, type(error).__name__, status, error_type)
+                if error_type == "content_policy_violation":
+                    raise BadGateway("fal.ai blocked this scene under its image content policy.") from None
+                if status in {401, 403}:
+                    raise BadGateway("fal.ai denied the image request. Check the server's fal.ai key and account access.") from None
+                if status == 429:
+                    raise BadGateway("fal.ai rate-limited the image request. Please try again shortly.") from None
                 raise BadGateway("Could not generate the scene image. Please try again.") from None
         connection = get_db()
         with connection:

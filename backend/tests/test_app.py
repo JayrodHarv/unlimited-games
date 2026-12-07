@@ -160,8 +160,9 @@ class AppTest(unittest.TestCase):
             self.assertEqual(self.client.delete(f"/api/games/{game['id']}").status_code, 200)
 
     @patch.dict("os.environ", {"FAL_KEY": "test-key"})
+    @patch("app.scene_service.urlopen")
     @patch("app.scene_service.describe_scene")
-    def test_history_generates_old_turns_without_future_moves(self, describe):
+    def test_history_generates_old_turns_without_future_moves(self, describe, download):
         import sys
         game = self.create_game()
         move_url = f"/api/games/{game['id']}/moves"
@@ -169,7 +170,12 @@ class AppTest(unittest.TestCase):
         self.client.post(move_url, json={"player": "Lin", "action": "Enter"})
         describe.return_value = {"changed": True, "description": "A scene"}
         fal = MagicMock()
-        fal.subscribe.return_value = {"images": [{"url": "data:image/jpeg;base64,YWJj"}]}
+        image_url = "https://example.com/scene.jpeg"
+        fal.subscribe.return_value = {"images": [{"url": image_url}]}
+        response = download.return_value.__enter__.return_value
+        response.geturl.return_value = image_url
+        response.headers.get_content_type.return_value = "image/jpeg"
+        response.read.return_value = b"abc"
         with patch.dict(sys.modules, {"fal_client": fal}):
             for turn in range(3):
                 self.assertEqual(self.client.post(f"/api/games/{game['id']}/scene").status_code, 200)
@@ -177,6 +183,8 @@ class AppTest(unittest.TestCase):
             history = self.client.get(f"/api/games/{game['id']}/scenes").json["scenes"]
             self.assertEqual([item["turn_number"] for item in history], [0, 1, 2])
             self.assertEqual(len({item["image_id"] for item in history}), 3)
+            image = self.client.get(f"/api/games/{game['id']}/scene-images/{history[-1]['image_id']}")
+            self.assertEqual(image.data, b"abc")
 
     @patch.dict("os.environ", {"FAL_KEY": ""})
     def test_missing_image_key_does_not_prevent_moves(self):

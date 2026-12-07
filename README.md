@@ -32,7 +32,8 @@ to show. Status tracking does not send journal entries to OpenAI.
 ## Scene images
 
 Set `FAL_KEY` in the root `.env` file to enable scene images via fal.ai
-FLUX.2 Turbo. Rebuild the container after changing it. A separate scene request
+FLUX.2 Turbo. New scenes use a simple 2D illustration style at 704 × 528 pixels.
+Rebuild the container after changing the key. A separate scene request
 runs after accepted turns; it uses the game history to decide whether visible
 characters or surroundings changed. The previous image remains visible while a
 new one is generated. Each accepted turn links to an image saved in the database. When the scene has

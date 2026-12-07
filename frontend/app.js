@@ -55,21 +55,31 @@ async function perform(task, status = $("message")) {
   }
 }
 
-function showSceneHistory(gameId, scenes) {
-  if (!activeGame || activeGame.id !== gameId) return;
-  for (const scene of scenes) {
+async function showSceneHistory(gameId, scenes, visible) {
+  const current = scenes.at(-1);
+  if (!current) return;
+  const mainImage = $("scene-image");
+  const currentUrl = `/api/games/${gameId}/scene-images/${current.image_id}`;
+  if (mainImage.getAttribute("src") !== currentUrl) {
+    const nextImage = new Image();
+    nextImage.src = currentUrl;
+    await nextImage.decode();
+  }
+  if (!visible()) return;
+
+  $("opening-scene").hidden = true;
+  for (const scene of scenes.slice(0, -1)) {
     const url = `/api/games/${gameId}/scene-images/${scene.image_id}`;
-    if (scene.turn_number > 0) {
-      const image = document.querySelector(`#moves img[data-turn="${scene.turn_number}"]`);
-      if (image) { image.src = url; image.alt = scene.description; image.hidden = false; }
-    }
+    const image = document.querySelector(`#history-panel img[data-turn="${scene.turn_number}"]`);
+    if (!image) continue;
+    image.src = url;
+    image.alt = scene.description;
+    image.hidden = false;
+    if (scene.turn_number === 0) $("opening-scene").hidden = false;
   }
-  const current = scenes[scenes.length - 1];
-  if (current) {
-    $("scene-image").src = `/api/games/${gameId}/scene-images/${current.image_id}`;
-    $("scene-image").alt = current.description;
-    $("scene-image").hidden = false;
-  }
+  mainImage.src = currentUrl;
+  mainImage.alt = current.description;
+  mainImage.hidden = false;
 }
 
 async function refreshScene(gameId) {
@@ -80,9 +90,11 @@ async function refreshScene(gameId) {
     while (visible()) {
       const existing = await api(`/games/${gameId}/scenes`);
       if (!visible()) return;
-      showSceneHistory(gameId, existing.scenes);
+      const displayError = await showSceneHistory(gameId, existing.scenes, visible).catch((error) => error);
+      if (!visible()) return;
       const turns = new Set(existing.scenes.map((scene) => scene.turn_number));
       if (Array.from({length: activeGame.moves.length + 1}, (_, n) => n).every((n) => turns.has(n))) {
+        if (displayError) throw new Error("Could not display the saved scene image. Please try again.");
         $("scene-status").textContent = "";
         $("scene-retry").hidden = true;
         return;
@@ -119,10 +131,11 @@ function renderGame(game, focusTitle = false) {
   if (changedGame) {
     $("scene-image").hidden = true;
     $("scene-image").removeAttribute("src");
+    $("opening-scene").hidden = true;
     $("scene-status").textContent = "";
     $("scene-retry").hidden = true;
     $("rules-panel").open = false;
-    $("history-panel").open = false;
+    $("history-panel").open = true;
     $("action").value = "";
     $("note-text").value = "";
     $("move-status").textContent = "";

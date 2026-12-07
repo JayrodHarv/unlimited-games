@@ -5,9 +5,10 @@
   color: #e8edf5;
   background: #10151e;
   --page-width: 1040px;
-  --page-gutter: 24px;
+  --page-gutter: 12px;
 }
 body { max-width: var(--page-width); margin: auto; padding: 0 var(--page-gutter) 32px; }
+body:has(#active-game:not([hidden])) { --page-width: 100%; }
 h1 { font-size: clamp(2rem, 5vw, 3rem); letter-spacing: -.05em; margin: 8px 0; }
 h2 { margin-top: 0; }
 p, .note { color: #aab6c9; line-height: 1.6; }
@@ -75,14 +76,10 @@ dialog::backdrop { background: #0009; }
 #game-controls .danger { color: #efb3ad; }
 #game-controls button:hover { background: #293549; }
 
-.play-grid { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(220px, 1fr); align-items: start; gap: 16px; }
-.play-grid:has(#game-status:not([hidden])) {
-  grid-template-areas: "play status" "play journal";
-  grid-template-rows: auto 1fr;
-}
-.play-grid:has(#game-status:not([hidden])) .play-lane { grid-area: play; }
-.play-grid:has(#game-status:not([hidden])) .journal { grid-area: journal; }
-#game-status { grid-area: status; padding: 14px 18px; margin: 0; }
+.play-grid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(280px, 2fr); align-items: start; gap: 16px; }
+.play-sidebar, .session-reference { display: grid; gap: 8px; }
+.play-sidebar { gap: 16px; min-width: 0; padding: 14px; border: 1px solid #465170; border-radius: 14px; background: #141b28; }
+#game-status { padding: 14px 18px; margin: 0; }
 #game-status h2 { margin: 0 0 6px; font-size: 1rem; }
 #game-status dl { margin: 0; }
 #game-status dl > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, auto); gap: 12px; padding: 5px 0; overflow-wrap: anywhere; }
@@ -103,7 +100,7 @@ dialog::backdrop { background: #0009; }
 .turn-stage .eyebrow { margin: 0 0 6px; text-transform: uppercase; }
 .turn-stage h2 { margin: 0; font-size: 1.4rem; overflow-wrap: anywhere; }
 #latest-action { margin: 6px 0 0; max-height: 11rem; overflow: auto; color: #d3dfea; }
-#scene-image { display: block; width: 100%; max-height: 320px; object-fit: contain; border-radius: 8px; margin-bottom: 16px; }
+#scene-image { display: block; width: 100%; height: auto; max-height: 560px; object-fit: contain; border-radius: 8px; margin-bottom: 16px; }
 #scene-status { margin: 10px 0 0; }
 #scene-status:empty { margin: 0; }
 #scene-retry { align-self: start; margin-top: 8px; padding: 7px 10px; font-size: .8rem; }
@@ -112,10 +109,11 @@ dialog::backdrop { background: #0009; }
 #turn-heading { margin: 0; color: #a7e2c7; font-size: 1rem; }
 .play-status { margin: 8px 0 0; color: #ffc7a2; }
 .play-status:empty { margin: 0; }
-.session-reference details { background: #19212e; border: 1px solid #303b4c; border-radius: 9px; padding: 10px 14px; margin-top: 8px; }
+.session-reference details { background: #19212e; border: 1px solid #303b4c; border-radius: 9px; padding: 10px 14px; min-width: 0; }
 .session-reference summary { color: #d6e0ee; font-size: .9rem; font-weight: 600; }
 #move-count { margin-left: 5px; color: #aab6c9; font-weight: 400; }
-#moves { list-style: none; margin: 0; padding: 0; }
+#opening-scene { margin: 12px 0 0; color: #aab6c9; font-size: .85rem; }
+#moves { list-style: none; margin: 0; padding: 0; max-height: 60vh; overflow-y: auto; }
 #moves li:last-child { border-bottom: 0; }
 #moves strong { color: #a7e2c7; font-size: .85rem; }
 
@@ -130,9 +128,8 @@ dialog::backdrop { background: #0009; }
 #game-notes button { margin: 2px 0 0; padding: 3px 5px; background: transparent; color: #c9d1e2; font-size: .75rem; text-decoration: underline; }
 
 @media (max-width: 700px) {
-  :root { --page-gutter: 16px; }
+  :root { --page-gutter: 8px; }
   .play-grid, .library-lists { grid-template-columns: minmax(0, 1fr); }
-  .play-grid:has(#game-status:not([hidden])) { grid-template-areas: "status" "play" "journal"; grid-template-rows: auto; }
   .session-header { flex-wrap: wrap; }
   .turn-stage { min-height: 145px; }
 }

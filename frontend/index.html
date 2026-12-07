@@ -81,11 +81,6 @@
         <div id="game-controls"></div>
       </header>
       <div class="play-grid">
-        <section id="game-status" aria-labelledby="game-status-heading" hidden>
-          <h2 id="game-status-heading">Game status</h2>
-          <dl id="game-status-items"></dl>
-          <p id="game-status-progress" class="note" role="status" hidden></p>
-        </section>
         <div class="play-lane">
           <section class="turn-panel" aria-labelledby="turn-heading">
             <div class="turn-stage">
@@ -105,26 +100,37 @@
               <p id="move-status" class="note play-status preserve" role="status"></p>
             </form>
           </section>
+        </div>
+        <aside class="play-sidebar" aria-label="Session reference and journal">
           <div class="session-reference">
-            <details id="rules-panel"><summary>Game rules</summary><p id="game-rules" class="preserve"></p></details>
             <details id="history-panel">
               <summary>Move history <span id="move-count"></span></summary>
               <p id="moves-empty" class="note">No moves recorded yet.</p>
+              <figure id="opening-scene" hidden>
+                <figcaption>Opening scene</figcaption>
+                <img class="turn-scene" data-turn="0" alt="" loading="lazy">
+              </figure>
               <ol id="moves"></ol>
             </details>
+            <details id="rules-panel"><summary>Game rules</summary><p id="game-rules" class="preserve"></p></details>
           </div>
-        </div>
-        <section class="journal" aria-labelledby="journal-heading">
-          <h2 id="journal-heading">Journal</h2>
-          <form id="note-form">
-            <label for="note-text">Clue or note</label>
-            <textarea id="note-text" rows="2" maxlength="500" placeholder="The caretaker’s key fits the study door…" required></textarea>
-            <button type="submit">Add note</button>
-          </form>
-          <p id="note-status" class="note play-status" role="status"></p>
-          <p id="notes-empty" class="note">Save clues, items, or details your group wants to remember.</p>
-          <ul id="game-notes" role="list"></ul>
-        </section>
+          <section id="game-status" aria-labelledby="game-status-heading" hidden>
+            <h2 id="game-status-heading">Game status</h2>
+            <dl id="game-status-items"></dl>
+            <p id="game-status-progress" class="note" role="status" hidden></p>
+          </section>
+          <section class="journal" aria-labelledby="journal-heading">
+            <h2 id="journal-heading">Journal</h2>
+            <form id="note-form">
+              <label for="note-text">Clue or note</label>
+              <textarea id="note-text" rows="2" maxlength="500" placeholder="The caretaker’s key fits the study door…" required></textarea>
+              <button type="submit">Add note</button>
+            </form>
+            <p id="note-status" class="note play-status" role="status"></p>
+            <p id="notes-empty" class="note">Save clues, items, or details your group wants to remember.</p>
+            <ul id="game-notes" role="list"></ul>
+          </section>
+        </aside>
       </div>
     </div>
   </main>
