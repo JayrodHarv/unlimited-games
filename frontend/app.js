@@ -1,10 +1,35 @@
 const $ = (id) => document.getElementById(id);
+const views = document.querySelectorAll("main > [data-view]");
 let activeGame = null;
 let busy = false;
 let draft = null;
 let savedIdeaId = null;
 let sceneGeneration = null;
 let sceneRequest = 0;
+
+function showView(id) {
+  for (const view of views) view.hidden = view.id !== id;
+  $("resume-session").hidden = !activeGame || id === "active-game";
+  $("draft-link").hidden = !draft || Boolean(savedIdeaId);
+}
+
+function focusView(id) {
+  $(id).querySelector("h1").focus({ preventScroll: true });
+  window.scrollTo(0, 0);
+}
+
+for (const link of document.querySelectorAll("[data-page]")) {
+  link.addEventListener("click", (event) => {
+    event.preventDefault();
+    if (busy) return;
+    const view = link.hash.slice(1);
+    $("site-menu").hidePopover();
+    $("message").textContent = "";
+    showView(view);
+    focusView(view);
+    if (view === "active-game") refreshScene(activeGame.id);
+  });
+}
 
 async function api(path, data, method = "POST") {
   const response = await fetch(`/api${path}`, data === undefined && method === "POST" ? {} : {
@@ -17,13 +42,13 @@ async function api(path, data, method = "POST") {
   return result;
 }
 
-async function perform(task) {
+async function perform(task, status = $("message")) {
   if (busy) return;
   busy = true;
-  $("message").textContent = "";
+  status.textContent = "";
   document.querySelectorAll("button").forEach((button) => { button.disabled = true; });
   try { await task(); }
-  catch (error) { $("message").textContent = error.message; }
+  catch (error) { status.textContent = error.message; }
   finally {
     busy = false;
     document.querySelectorAll("button").forEach((button) => { button.disabled = false; });
@@ -49,7 +74,7 @@ function showSceneHistory(gameId, scenes) {
 
 async function refreshScene(gameId) {
   const requestId = ++sceneRequest;
-  const visible = () => activeGame && activeGame.id === gameId && requestId === sceneRequest;
+  const visible = () => activeGame?.id === gameId && !$("active-game").hidden && requestId === sceneRequest;
   try {
     if (sceneGeneration) await sceneGeneration.catch(() => {});
     while (visible()) {
@@ -80,85 +105,194 @@ $("scene-retry").addEventListener("click", () => {
   if (activeGame) refreshScene(activeGame.id);
 });
 
-function renderGame(game) {
-  const changedGame = !activeGame || activeGame.id !== game.id;
+function renderGame(game, focusTitle = false) {
+  const changedGame = activeGame?.id !== game.id;
+  const opening = changedGame || $("active-game").hidden;
+  const selectedPlayer = $("player").value;
+  if (changedGame || activeGame.title !== game.title || activeGame.rules !== game.rules
+      || JSON.stringify(activeGame.players) !== JSON.stringify(game.players)) {
+    $("game-status").hidden = true;
+    $("game-status-items").replaceChildren();
+  }
+  activeGame = game;
+  showView("active-game");
   if (changedGame) {
     $("scene-image").hidden = true;
     $("scene-image").removeAttribute("src");
     $("scene-status").textContent = "";
+    $("scene-retry").hidden = true;
+    $("rules-panel").open = false;
+    $("history-panel").open = false;
+    $("action").value = "";
+    $("note-text").value = "";
+    $("move-status").textContent = "";
+    $("note-status").textContent = "";
   }
-  activeGame = game;
-  $("review").hidden = true;
-  $("empty").hidden = true;
-  $("active-game").hidden = false;
+  $("session-label").textContent = `Session #${game.id}`;
   $("game-title").textContent = game.title;
   $("game-controls").replaceChildren(...managementButtons("game", game));
   $("game-rules").textContent = game.rules;
+  $("player-roster").replaceChildren(...game.players.map((name) => {
+    const player = document.createElement("li");
+    player.textContent = name;
+    return player;
+  }));
   $("player").replaceChildren(...game.players.map((name) => {
     const option = document.createElement("option");
     option.value = name;
     option.textContent = name;
     return option;
   }));
+  // Preserve the player's choice during updates to the same session.
+  if (!changedGame && game.players.includes(selectedPlayer)) $("player").value = selectedPlayer;
+
+  const latest = game.moves.at(-1);
+  $("turn-number").textContent = (latest?.turn_number ?? 0) + 1;
+  $("latest-label").hidden = !latest;
+  $("latest-label").textContent = latest ? `Latest move · Turn ${latest.turn_number} · ${latest.player}` : "";
+  $("latest-heading").textContent = latest?.referee_response ? "What happened" : latest?.player ?? "Ready to play";
+  $("latest-action").textContent = latest?.referee_response || latest?.action || "Open the rules to get set up, then submit the first move.";
+  $("move-count").textContent = game.moves.length;
+  $("moves-empty").hidden = Boolean(latest);
   $("moves").replaceChildren(...game.moves.map((move) => {
     const item = document.createElement("li");
     const heading = document.createElement("strong");
-    heading.textContent = move.player;
+    heading.textContent = `Turn ${move.turn_number} · ${move.player}`;
     const text = document.createElement("p");
     text.className = "preserve";
     text.textContent = move.action;
     item.append(heading, text);
-    const sceneImage = document.createElement("img");
-    sceneImage.className = "turn-scene";
-    sceneImage.dataset.turn = String(move.turn_number);
-    sceneImage.hidden = true;
-    item.append(sceneImage);
+    const image = document.createElement("img");
+    image.className = "turn-scene";
+    image.dataset.turn = String(move.turn_number);
+    image.loading = "lazy";
+    image.hidden = true;
+    item.append(image);
     if (move.referee_response) {
       const response = document.createElement("p");
       response.className = "preserve";
-      response.textContent = "Game: " + move.referee_response;
+      response.textContent = move.referee_response;
       item.append(response);
     }
     if (move.referee_explanation) {
+      const details = document.createElement("details");
+      const summary = document.createElement("summary");
       const ruling = document.createElement("p");
+      summary.textContent = "Referee ruling";
       ruling.className = "preserve";
-      ruling.textContent = "Referee: " + move.referee_explanation + "\nState: " + move.referee_state;
-      item.append(ruling);
+      ruling.textContent = `${move.referee_explanation}\n${move.referee_state}`;
+      details.append(summary, ruling);
+      item.append(details);
     }
     return item;
   }));
-
-  localStorage.setItem("activeGameId", String(game.id));
+  renderNotes(game.notes);
+  refreshGameStatus(game);
   refreshScene(game.id);
+  localStorage.setItem("activeGameId", String(game.id));
+  if (opening && focusTitle) focusView("active-game");
 }
+
+async function refreshGameStatus(game) {
+  const progress = $("game-status-progress");
+  progress.textContent = "Updating…";
+  progress.hidden = $("game-status").hidden;
+  try {
+    const status = await api(`/games/${game.id}/status`, {});
+    if (activeGame !== game) return;
+    $("game-status-items").replaceChildren(...status.items.map(({label, value}) => {
+      const row = document.createElement("div");
+      const name = document.createElement("dt");
+      const amount = document.createElement("dd");
+      name.textContent = label;
+      amount.textContent = value;
+      row.append(name, amount);
+      return row;
+    }));
+    $("game-status").hidden = !status.items.length;
+    progress.hidden = status.current || !status.items.length;
+    progress.textContent = status.through_turn ? `Last updated after turn ${status.through_turn}.` : "Showing starting values.";
+  } catch {
+    if (activeGame === game) progress.textContent = "Status could not update.";
+  }
+}
+
+function renderNotes(notes) {
+  $("notes-empty").hidden = Boolean(notes.length);
+  $("game-notes").replaceChildren(...notes.map((note) => {
+    const item = document.createElement("li");
+    const text = document.createElement("p");
+    text.id = `journal-note-${note.id}`;
+    text.className = "preserve";
+    text.textContent = note.text;
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.textContent = "Remove";
+    remove.setAttribute("aria-describedby", text.id);
+    remove.disabled = busy;
+    remove.addEventListener("click", () => perform(async () => {
+      const result = await api(`/games/${activeGame.id}/notes/${note.id}`, undefined, "DELETE");
+      activeGame.notes = result.notes;
+      renderNotes(result.notes);
+      $("note-text").focus({ preventScroll: true });
+      $("note-status").textContent = "Note removed.";
+    }, $("note-status")));
+    item.append(text, remove);
+    return item;
+  }));
+}
+
+function filterLibrary(id, missing, noMatch) {
+  const query = $("library-search").value.trim().toLowerCase();
+  const buttons = Array.from($(id).querySelectorAll("button"));
+  for (const button of buttons) {
+    button.hidden = !button.dataset.title.toLowerCase().includes(query);
+  }
+  const status = $(`${id}-status`);
+  status.textContent = !buttons.length ? missing : buttons.every((button) => button.hidden) ? noMatch : "";
+  status.hidden = !status.textContent;
+}
+
+function filterGames() {
+  filterLibrary("games", "No play sessions yet.", "No play sessions match your search.");
+}
+
+function filterIdeas() {
+  filterLibrary("ideas", "No saved ideas yet.", "No saved ideas match your search.");
+}
+
+$("library-search").addEventListener("input", () => {
+  filterIdeas();
+  filterGames();
+});
 
 async function loadGames() {
   const result = await api("/games");
   $("games").replaceChildren(...result.games.map((game) => {
     const button = document.createElement("button");
     button.textContent = `${game.title} · Session #${game.id}`;
+    button.dataset.title = game.title;
     button.disabled = busy;
-    button.addEventListener("click", () => perform(async () => renderGame(await api(`/games/${game.id}`))));
+    button.addEventListener("click", () => perform(async () => renderGame(await api(`/games/${game.id}`), true)));
     return button;
   }));
-  if (!result.games.length) $("games").textContent = "No saved games yet.";
+  filterGames();
   return result.games;
 }
 
 const ideaFields = {premise: "Premise", objective: "Objective", setup: "Setup", turns: "Each turn", rules: "Rules & resolution", ending: "How it ends"};
 
 function renderIdea(idea, id = null) {
+  const opening = $("review").hidden;
   draft = idea;
   savedIdeaId = id;
-  $("empty").hidden = true;
-  $("active-game").hidden = true;
-  $("review").hidden = false;
+  showView("review");
   $("idea-title").textContent = idea.title;
   $("idea-controls").replaceChildren(...(id ? managementButtons("idea", {id, idea}) : []));
   $("review-status").textContent = id ? "SAVED GAME IDEA" : "2. REVIEW YOUR IDEA";
   $("idea-details").replaceChildren(...Object.entries(ideaFields).map(([key, label]) => {
     const section = document.createElement("div");
-    const heading = document.createElement("h3");
+    const heading = document.createElement("h2");
     heading.textContent = label;
     const text = document.createElement("p");
     text.className = "preserve";
@@ -168,6 +302,7 @@ function renderIdea(idea, id = null) {
   }));
   $("save-idea").hidden = Boolean(id);
   $("start-form").hidden = !id;
+  if (opening) focusView("review");
 }
 
 async function loadIdeas() {
@@ -175,11 +310,12 @@ async function loadIdeas() {
   $("ideas").replaceChildren(...result.ideas.map((saved) => {
     const button = document.createElement("button");
     button.textContent = saved.idea.title;
+    button.dataset.title = saved.idea.title;
     button.disabled = busy;
     button.addEventListener("click", () => renderIdea(saved.idea, saved.id));
     return button;
   }));
-  if (!result.ideas.length) $("ideas").textContent = "No saved ideas yet.";
+  filterIdeas();
 }
 
 let editing = null;
@@ -194,7 +330,7 @@ function managementButtons(kind, item) {
   remove.addEventListener("click", () => {
     const warning = kind === "idea"
       ? "Delete this saved game idea? Existing play sessions will be kept."
-      : "Delete this play session and its entire move history? This cannot be undone.";
+      : "Delete this play session, including its move history and journal? This cannot be undone.";
     if (!window.confirm(warning)) return;
     perform(async () => {
       await api(`/${kind === "idea" ? "ideas" : "games"}/${item.id}`, undefined, "DELETE");
@@ -205,9 +341,8 @@ function managementButtons(kind, item) {
         draft = null;
         savedIdeaId = null;
       }
-      $("review").hidden = true;
-      $("active-game").hidden = true;
-      $("empty").hidden = false;
+      showView("library-panel");
+      focusView("library-panel");
       await loadIdeas();
       await loadGames();
       $("message").textContent = kind === "idea" ? "Game idea deleted. Existing sessions are still available." : "Play session deleted.";
@@ -264,14 +399,24 @@ $("edit-form").addEventListener("submit", (event) => {
   });
 });
 
+function updateGenreFields() {
+  const mystery = $("genre").value === "Mystery";
+  $("mystery-fields").hidden = $("mystery-fields").disabled = !mystery;
+  $("prompt-fields").hidden = $("prompt-fields").disabled = mystery;
+}
+
+$("genre").addEventListener("change", updateGenreFields);
+updateGenreFields();
+
 $("create-form").addEventListener("submit", (event) => {
   event.preventDefault();
   perform(async () => {
     $("message").textContent = "Developing your game idea…";
-    const result = await api("/ideas/draft", {
-      timeframe: $("timeframe").value, location: $("location").value,
-      details: $("details").value, complexity: $("complexity").value,
-    });
+    const genre = $("genre").value;
+    const setting = genre === "Mystery"
+      ? {timeframe: $("timeframe").value, location: $("location").value, details: $("details").value}
+      : {prompt: $("prompt").value};
+    const result = await api("/ideas/draft", {...setting, genre, complexity: $("complexity").value});
     renderIdea(result.idea);
     $("revision").value = "";
     $("message").textContent = "Review your idea below. Request changes or approve it when ready.";
@@ -302,7 +447,7 @@ $("start-form").addEventListener("submit", (event) => {
     const game = await api(`/ideas/${savedIdeaId}/instances`, {
       players: $("players").value.split("\n").map((name) => name.trim()).filter(Boolean),
     });
-    renderGame(game);
+    renderGame(game, true);
     await loadGames();
   });
 });
@@ -310,16 +455,32 @@ $("start-form").addEventListener("submit", (event) => {
 $("move-form").addEventListener("submit", (event) => {
   event.preventDefault();
   perform(async () => {
-    const player = $("player").value;
-    $("message").textContent = "The referee is reviewing your move?";
-    const result = await api(`/games/${activeGame.id}/moves`, {
-      player, action: $("action").value,
+    const action = $("action").value;
+    $("move-status").textContent = "The referee is reviewing your move…";
+    const {game, ruling} = await api(`/games/${activeGame.id}/moves`, {
+      player: $("player").value, action,
     });
-    renderGame(result.game);
-    $("player").value = player;
-    $("message").textContent = result.ruling.accepted ? "Move accepted." : `Move rejected: ${result.ruling.response} (${result.ruling.explanation})`;
-    if (result.ruling.accepted) $("action").value = "";
-  });
+    if (!ruling.accepted) {
+      $("move-status").textContent = `Move rejected. ${ruling.response}\n${ruling.explanation}`;
+      return;
+    }
+    renderGame(game);
+    if ($("action").value === action) $("action").value = "";
+    $("move-status").textContent = "Move accepted.";
+  }, $("move-status"));
+});
+
+$("note-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  perform(async () => {
+    const input = $("note-text");
+    const text = input.value;
+    const result = await api(`/games/${activeGame.id}/notes`, { text });
+    activeGame.notes = result.notes;
+    renderNotes(result.notes);
+    if (input.value === text) input.value = "";
+    $("note-status").textContent = "Note added.";
+  }, $("note-status"));
 });
 
 perform(async () => {

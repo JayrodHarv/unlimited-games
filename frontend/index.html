@@ -8,57 +8,125 @@
   <script src="/static/app.js" defer></script>
 </head>
 <body>
-  <header><span class="eyebrow">YOUR TABLE, YOUR RULES</span><h1>Unlimited Games</h1>
-    <p>Create and play a text-based mystery.</p></header>
+  <header class="site-header">
+    <button id="menu-trigger" type="button" popovertarget="site-menu"><span aria-hidden="true">☰</span> Menu</button>
+    <nav id="site-menu" popover aria-label="Main navigation">
+      <a href="#empty" data-page>Unlimited Games</a>
+      <a href="#create-panel" data-page>New game idea</a>
+      <a href="#library-panel" data-page>Library</a>
+      <a href="#active-game" id="resume-session" data-page hidden>Resume session</a>
+    </nav>
+  </header>
   <p id="message" role="status" aria-live="polite"></p>
   <main>
-    <aside>
-      <section><h2>1. Imagine a mystery</h2>
-        <form id="create-form">
-          <label for="complexity">Complexity</label><select id="complexity"><option>Simple</option><option>Moderate</option><option>Detailed</option></select>
+    <section id="empty" class="page-card" data-view>
+      <h1 tabindex="-1">Unlimited Games</h1>
+      <p>Describe a game, refine it with AI, and start a turn-based session with your group.</p>
+      <a href="#create-panel" data-page>New game idea</a>
+    </section>
+    <section id="create-panel" class="page-card" data-view hidden>
+      <h1 tabindex="-1">New game idea</h1>
+      <a href="#review" id="draft-link" data-page hidden>Continue your draft</a>
+      <form id="create-form">
+        <label for="genre">Genre</label><select id="genre"><option selected>Mystery</option><option>Adventure</option><option>Strategy</option><option>Fantasy</option><option>Science fiction</option><option>Surprise me</option></select>
+        <label for="complexity">Complexity</label><select id="complexity"><option>Simple</option><option>Moderate</option><option>Detailed</option></select>
+        <fieldset id="mystery-fields">
           <label for="timeframe">Timeframe</label><input id="timeframe" maxlength="120" placeholder="For example, 1920s or present day" required>
           <label for="location">Location</label><input id="location" maxlength="200" placeholder="For example, Chicago or a remote island" required>
-          <label for="details">Additional details (optional)</label><textarea id="details" rows="5" maxlength="5000" placeholder="Anything else you want in your mystery"></textarea>
-          <button type="submit">Generate game idea</button>
-        </form>
-      </section>
-      <section><h2>Saved ideas</h2><div id="ideas"></div></section>
-      <section><h2>Play sessions</h2><div id="games"></div></section>
-    </aside>
-    <section class="table">
-      <article id="review" hidden>
-        <span class="eyebrow" id="review-status">2. REVIEW YOUR IDEA</span>
-        <h2 id="idea-title"></h2><div id="idea-controls"></div><div id="idea-details"></div>
-        <form id="revision-form">
-          <label for="revision">What would you like to change?</label>
-          <textarea id="revision" rows="3" maxlength="5000" placeholder="Make it cooperative and add a time limit…" required></textarea>
-          <button type="submit">Revise idea</button>
-        </form>
-        <button id="save-idea" type="button">Approve &amp; save idea</button>
-        <form id="start-form" hidden>
-          <h3>3. Start a play session</h3>
-          <label for="players">Players (one per line)</label><textarea id="players" rows="3" placeholder="Ada&#10;Lin" required></textarea>
-          <button type="submit">Play a new instance</button>
-        </form>
-      </article>
-      <div id="empty"><h2>Every mystery starts with a question.</h2><p>Choose a setting, refine your mystery with AI, then save it and start playing.</p></div>
-      <article id="active-game" hidden>
-        <span class="eyebrow">GAME IN PROGRESS</span><h2 id="game-title"></h2><div id="game-controls"></div>
-        <details open><summary>Rules</summary><p id="game-rules" class="preserve"></p></details>
-        <section aria-label="Current scene"><h3>Current scene</h3>
-          <img id="scene-image" alt="The current mystery scene" hidden>
-          <p id="scene-status" role="status"></p>
-          <button id="scene-retry" type="button" hidden>Retry scene image</button>
-        </section>
-        <h3>Move history</h3><ol id="moves"></ol>
-        <form id="move-form">
-          <label for="player">Player</label><select id="player"></select>
-          <label for="action">Move</label><textarea id="action" rows="3" maxlength="5000" placeholder="What happens this turn?" required></textarea>
-          <button type="submit">Submit move</button>
-        </form>
-        <p class="note">The AI referee checks moves against the rules and explains its ruling.</p>
-      </article>
+          <label for="details">Additional details (optional)</label><textarea id="details" rows="4" maxlength="5000"></textarea>
+        </fieldset>
+        <fieldset id="prompt-fields" hidden disabled>
+          <label for="prompt">Your game idea</label><textarea id="prompt" rows="5" maxlength="5000" placeholder="Explore a drifting space station where every room changes gravity…" required></textarea>
+        </fieldset>
+        <button type="submit">Generate game idea</button>
+      </form>
     </section>
+    <section id="library-panel" class="page-card library" aria-labelledby="library-heading" data-view hidden>
+      <h1 id="library-heading" tabindex="-1">Library</h1>
+      <label for="library-search">Search saved ideas and sessions</label>
+      <input id="library-search" type="search" placeholder="Filter by title" autocomplete="off">
+      <div class="library-lists">
+        <div>
+          <h2>Saved ideas</h2>
+          <div id="ideas"></div><p id="ideas-status" class="note" role="status" hidden></p>
+        </div>
+        <div>
+          <h2>Play sessions</h2>
+          <div id="games"></div><p id="games-status" class="note" role="status" hidden></p>
+        </div>
+      </div>
+    </section>
+    <section id="review" class="page-card" data-view hidden>
+      <span class="eyebrow" id="review-status">2. REVIEW YOUR IDEA</span>
+      <h1 id="idea-title" tabindex="-1"></h1><div id="idea-controls"></div><div id="idea-details"></div>
+      <form id="revision-form">
+        <label for="revision">What would you like to change?</label>
+        <textarea id="revision" rows="3" maxlength="5000" placeholder="Make it cooperative and add a time limit…" required></textarea>
+        <button type="submit">Revise idea</button>
+      </form>
+      <button id="save-idea" type="button">Approve &amp; save idea</button>
+      <form id="start-form" hidden>
+        <h2>Start a play session</h2>
+        <label for="players">Players (one per line)</label><textarea id="players" rows="3" placeholder="Ada&#10;Lin" required></textarea>
+        <button type="submit">Play a new instance</button>
+      </form>
+    </section>
+    <div id="active-game" data-view hidden>
+      <header class="session-header">
+        <div>
+          <p id="session-label" class="eyebrow"></p>
+          <h1 id="game-title" tabindex="-1"></h1>
+          <ul id="player-roster" aria-label="Players" role="list"></ul>
+        </div>
+        <div id="game-controls"></div>
+      </header>
+      <div class="play-grid">
+        <section id="game-status" aria-labelledby="game-status-heading" hidden>
+          <h2 id="game-status-heading">Game status</h2>
+          <dl id="game-status-items"></dl>
+          <p id="game-status-progress" class="note" role="status" hidden></p>
+        </section>
+        <div class="play-lane">
+          <section class="turn-panel" aria-labelledby="turn-heading">
+            <div class="turn-stage">
+              <img id="scene-image" alt="" hidden>
+              <p class="eyebrow" id="latest-label" hidden></p>
+              <h2 id="latest-heading">Ready to play</h2>
+              <p id="latest-action" class="preserve">Open the rules to get set up, then record the first move.</p>
+              <p id="scene-status" class="note" role="status"></p>
+              <button id="scene-retry" type="button" hidden>Retry scene image</button>
+            </div>
+            <form id="move-form">
+              <h2 id="turn-heading">Turn <span id="turn-number">1</span></h2>
+              <label for="player">Player taking this turn</label><select id="player"></select>
+              <label for="action">Move</label>
+              <textarea id="action" rows="2" maxlength="5000" placeholder="What does this player do?" required></textarea>
+              <button type="submit">Submit move</button>
+              <p id="move-status" class="note play-status preserve" role="status"></p>
+            </form>
+          </section>
+          <div class="session-reference">
+            <details id="rules-panel"><summary>Game rules</summary><p id="game-rules" class="preserve"></p></details>
+            <details id="history-panel">
+              <summary>Move history <span id="move-count"></span></summary>
+              <p id="moves-empty" class="note">No moves recorded yet.</p>
+              <ol id="moves"></ol>
+            </details>
+          </div>
+        </div>
+        <section class="journal" aria-labelledby="journal-heading">
+          <h2 id="journal-heading">Journal</h2>
+          <form id="note-form">
+            <label for="note-text">Clue or note</label>
+            <textarea id="note-text" rows="2" maxlength="500" placeholder="The caretaker’s key fits the study door…" required></textarea>
+            <button type="submit">Add note</button>
+          </form>
+          <p id="note-status" class="note play-status" role="status"></p>
+          <p id="notes-empty" class="note">Save clues, items, or details your group wants to remember.</p>
+          <ul id="game-notes" role="list"></ul>
+        </section>
+      </div>
+    </div>
   </main>
   <dialog id="edit-dialog">
     <form id="edit-form">

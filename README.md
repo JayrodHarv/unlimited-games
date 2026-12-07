@@ -6,8 +6,8 @@ players, and the complete ordered move history. Docker runs Gunicorn and keeps
 the SQLite database in a persistent volume. No Node build step or separate
 database container is needed.
 
-Create a mystery game by entering a timeframe and location, optional additional
-details, and a complexity.
+Mystery is the default genre. Enter a timeframe, location, complexity, and any
+additional details. For other genres or **Surprise me**, describe the game you want.
 AI returns a structured design with a premise, objective, setup, turns, rules,
 and ending. Ask for revisions as often as needed, then approve and save the idea.
 Saved ideas can start multiple independent play sessions with different players
@@ -22,6 +22,12 @@ rulings can be imperfect, especially when the rules are ambiguous. The referee m
 ordinary setting details that have not yet appeared and favors reasonable investigative
 attempts, while preserving established
 facts and resolving risks and consequences under the game rules.
+
+The **Menu** opens the homepage, idea form, or searchable **Library**. During play,
+the **Journal** saves clues and notes per session. The **Game status** panel uses
+the rules and accepted referee outcomes to track relevant public values such as
+remaining turns, health, or money. It stays hidden when there are no known values
+to show. Status tracking does not send journal entries to OpenAI.
 
 ## Scene images
 
@@ -68,7 +74,7 @@ docker compose up --build -d
 ```
 
 Open http://localhost:8000. Generate and revise an idea, approve it, then add
-players to start a session. Saved ideas and sessions appear in the sidebar.
+players to start a session. Open **Menu → Library** to find saved ideas and sessions.
 
 ```bash
 docker compose logs -f app       # Show server logs
@@ -129,13 +135,16 @@ choose provider SDKs and a deployment environment, lock the tested versions.
 | --- | --- | --- |
 | GET | `/api/health` | App/database connection check |
 | GET | `/api/games` | List saved games |
-| POST | `/api/games` | Create a manual session (legacy API) |
+| POST | `/api/games` | Create a session directly from rules and players |
 | POST | `/api/ideas/draft` | Generate or revise an unsaved idea |
 | GET | `/api/ideas` | List approved ideas |
 | POST | `/api/ideas` | Save an approved structured idea |
 | POST | `/api/ideas/<id>/instances` | Start an independent session with players |
 | GET | `/api/games/<id>` | Load rules, players, and move history |
 | POST | `/api/games/<id>/moves` | Referee a move and append it if accepted |
+| POST | `/api/games/<id>/status` | Refresh or load the current game status |
+| POST | `/api/games/<id>/notes` | Add a note to the session journal |
+| DELETE | `/api/games/<id>/notes/<note_id>` | Remove a note from the session journal |
 
 Create body:
 
@@ -159,8 +168,9 @@ localStorage only remembers which game to open in your browser.
 ## Design and persistence
 
 `POST /api/ideas/draft` takes `timeframe`, `location`, optional `details` and
-optional `complexity` for new mysteries. Revisions take `prompt` and `idea`;
-legacy creation requests using `prompt` remain supported. It returns `{ "idea": ... }` without persisting it.
+optional `complexity` for new mysteries. Other genres use `genre`, `prompt`,
+and optional `complexity`. Revisions take `prompt` and `idea`.
+It returns `{ "idea": ... }` without persisting it.
 `POST /api/ideas` takes `{ "idea": ... }`; required string fields are `title`,
 `premise`, `objective`, `setup`, `turns`, `rules`, and `ending`.
 `POST /api/ideas/<id>/instances` takes `{ "players": ["Ada", "Lin"] }`.

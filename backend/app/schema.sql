@@ -46,3 +46,18 @@ CREATE TABLE IF NOT EXISTS scene_turns (
     image_id INTEGER NOT NULL REFERENCES scene_images(id),
     PRIMARY KEY (game_id, turn_number)
 );
+
+CREATE TABLE IF NOT EXISTS game_notes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    game_id INTEGER NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+    text TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS game_notes_by_game ON game_notes(game_id, id);
+
+CREATE TABLE IF NOT EXISTS game_status (
+    game_id INTEGER PRIMARY KEY REFERENCES games(id) ON DELETE CASCADE,
+    setup_hash TEXT NOT NULL,
+    turn_number INTEGER NOT NULL,
+    items_json TEXT NOT NULL
+);

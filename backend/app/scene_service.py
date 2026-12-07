@@ -35,7 +35,7 @@ def describe_scene(game, previous):
     payload = {"model": os.environ.get("OPENAI_MODEL", "gpt-4o-mini"),
         "response_format": {"type": "json_object"}, "messages": [
         {"role": "system", "content": (
-            "You describe the visible scene in a mystery game. Compare the previous image description "
+            "You describe the visible scene in a text-based game. Compare the previous image description "
             "with the latest game state and narration. Return JSON with changed (boolean), and "
             "description (a nonempty visual description of the current location and characters "
             "physically present, including their established appearance and clothing, at most 4000 "
@@ -89,7 +89,7 @@ def update_scene(game_id):
             try:
                 import fal_client
                 result = fal_client.subscribe("fal-ai/flux-2/turbo", arguments={
-                    "prompt": "Cinematic mystery game scene, no text or captions. " + scene["description"],
+                    "prompt": "Cinematic game scene, no text or captions. " + scene["description"],
                     "image_size": "landscape_4_3", "num_images": 1, "sync_mode": True,
                     "output_format": "jpeg"})
                 image = result["images"][0]["url"]

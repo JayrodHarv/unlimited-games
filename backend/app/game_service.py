@@ -1,7 +1,9 @@
 """Database operations. Game-specific rule enforcement can be added here."""
+import hashlib
 import json
+import os
 
-from werkzeug.exceptions import BadRequest, NotFound, Conflict
+from werkzeug.exceptions import BadGateway, BadRequest, Conflict, NotFound, ServiceUnavailable
 
 from .db import get_db
 
@@ -22,6 +24,12 @@ def list_games():
     return [game_dict(row) for row in get_db().execute("SELECT * FROM games ORDER BY id DESC")]
 
 
+def list_notes(game_id):
+    return [dict(note) for note in get_db().execute(
+        "SELECT id, text FROM game_notes WHERE game_id = ? ORDER BY id DESC", (game_id,)
+    )]
+
+
 def get_game(game_id):
     row = get_db().execute("SELECT * FROM games WHERE id = ?", (game_id,)).fetchone()
     if row is None:
@@ -30,7 +38,32 @@ def get_game(game_id):
     game["moves"] = [dict(move) for move in get_db().execute(
         "SELECT * FROM moves WHERE game_id = ? ORDER BY turn_number", (game_id,)
     )]
+    game["notes"] = list_notes(game_id)
     return game
+
+
+def add_note(game_id, data):
+    text = require_text(data.get("text"), "Note", 500)
+    connection = get_db()
+    with connection:
+        cursor = connection.execute(
+            "INSERT INTO game_notes (game_id, text) SELECT id, ? FROM games WHERE id = ?",
+            (text, game_id),
+        )
+        if cursor.rowcount == 0:
+            raise NotFound("Game not found.")
+        return list_notes(game_id)
+
+
+def delete_note(game_id, note_id):
+    connection = get_db()
+    with connection:
+        cursor = connection.execute(
+            "DELETE FROM game_notes WHERE game_id = ? AND id = ?", (game_id, note_id)
+        )
+        if cursor.rowcount == 0:
+            raise NotFound("Note not found in this session.")
+        return list_notes(game_id)
 
 
 def validate_players(players):
@@ -69,7 +102,7 @@ def record_move(game_id, data):
     with connection:
         connection.execute("BEGIN IMMEDIATE")
         current = get_game(game_id)
-        if current != game:
+        if any(current[key] != game[key] for key in ("title", "rules", "players", "moves", "created_at")):
             raise Conflict("The game changed while the move was being reviewed. Please submit it again.")
         if ruling["accepted"]:
             connection.execute(
@@ -77,6 +110,57 @@ def record_move(game_id, data):
                 (game_id, len(game["moves"]) + 1, player, action, ruling["explanation"], ruling["state"], ruling["response"]),
             )
     return {"game": get_game(game_id), "ruling": ruling}
+
+
+def status_setup_hash(game):
+    setup = [game["created_at"], game["title"], game["rules"], game["players"]]
+    return hashlib.sha256(json.dumps(setup).encode()).hexdigest()
+
+
+def refresh_game_status(game_id):
+    from .ai_client import track_game_status
+
+    game = get_game(game_id)
+    setup_hash = status_setup_hash(game)
+    turn = len(game["moves"])
+    connection = get_db()
+    saved = connection.execute(
+        "SELECT turn_number, items_json FROM game_status WHERE game_id = ? AND setup_hash = ?",
+        (game_id, setup_hash),
+    ).fetchone()
+    through_turn = saved["turn_number"] if saved else None
+    if through_turn is not None and through_turn > turn:
+        raise Conflict("The game advanced while status was loading. Refresh to see its latest status.")
+    report = {"items": json.loads(saved["items_json"]) if saved else [],
+              "through_turn": through_turn, "current": through_turn == turn}
+    if report["current"] or not os.environ.get("OPENAI_API_KEY"):
+        return report
+
+    context = {"title": game["title"], "rules": game["rules"], "players": game["players"],
+               "previous_status": report["items"], "previous_turn": through_turn,
+               "current_turn": turn, "new_moves": game["moves"][through_turn or 0:]}
+    try:
+        items = track_game_status(context)
+    except (BadGateway, ServiceUnavailable):
+        if not saved:
+            raise
+        return report
+
+    with connection:
+        # Moves can still be recorded while the AI is working. Never save a report for a stale turn.
+        connection.execute("BEGIN IMMEDIATE")
+        current = get_game(game_id)
+        if status_setup_hash(current) != setup_hash or len(current["moves"]) != turn:
+            raise Conflict("The game changed while its status was updating. Refresh to try again.")
+        connection.execute(
+            """INSERT INTO game_status (game_id, setup_hash, turn_number, items_json) VALUES (?, ?, ?, ?)
+               ON CONFLICT(game_id) DO UPDATE SET setup_hash = excluded.setup_hash,
+                   turn_number = excluded.turn_number, items_json = excluded.items_json
+               WHERE game_status.setup_hash != excluded.setup_hash OR game_status.turn_number < excluded.turn_number""",
+            (game_id, setup_hash, turn, json.dumps(items)),
+        )
+        persisted = connection.execute("SELECT items_json FROM game_status WHERE game_id = ?", (game_id,)).fetchone()
+    return {"items": json.loads(persisted["items_json"]), "through_turn": turn, "current": True}
 
 
 def validate_idea(data):
@@ -89,7 +173,7 @@ def validate_idea(data):
 
 def draft_idea(data):
     from .ai_client import generate_idea
-    context = {"genre": "Mystery"}
+    context = {"genre": require_text(data.get("genre") or "Mystery", "Genre", 80)}
     if "timeframe" in data or "location" in data:
         context["timeframe"] = require_text(data.get("timeframe"), "Timeframe", 120)
         context["location"] = require_text(data.get("location"), "Location", 200)
@@ -180,4 +264,4 @@ def delete_game(game_id):
         connection.execute("DELETE FROM scenes WHERE game_id = ?", (game_id,))
         connection.execute("DELETE FROM moves WHERE game_id = ?", (game_id,))
         connection.execute("DELETE FROM idea_instances WHERE game_id = ?", (game_id,))
-        connection.execute("DELETE FROM games WHERE id = ?", (game_id,))
+        connection.execute("DELETE FROM games WHERE id = ?", (game_id,))

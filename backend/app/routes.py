@@ -41,6 +41,21 @@ def move(game_id):
     return jsonify(result), 201 if result["ruling"]["accepted"] else 200
 
 
+@api.post("/games/<int:game_id>/status")
+def game_status(game_id):
+    return jsonify(game_service.refresh_game_status(game_id))
+
+
+@api.post("/games/<int:game_id>/notes")
+def add_note(game_id):
+    return jsonify(notes=game_service.add_note(game_id, body())), 201
+
+
+@api.delete("/games/<int:game_id>/notes/<int:note_id>")
+def delete_note(game_id, note_id):
+    return jsonify(notes=game_service.delete_note(game_id, note_id))
+
+
 @api.post("/ideas/draft")
 def draft_idea():
     return jsonify(idea=game_service.draft_idea(body()))
