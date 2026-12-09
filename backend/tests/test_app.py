@@ -255,7 +255,7 @@ class AppTest(unittest.TestCase):
         self.assertEqual(response.json["game"]["notes"][0]["text"], "A brass key")
         self.assertEqual(response.json["game"]["moves"][0]["referee_state"], "Moved")
 
-    @patch.dict("os.environ", {"FAL_KEY": "test-key"})
+    @patch.dict("os.environ", {"FAL_KEY": "test-key", "FAL_IMAGE_MODEL": "fal-ai/flux-2-pro"})
     @patch("app.scene_service.scene_has_text", return_value=False)
     @patch("app.scene_service.describe_scene")
     def test_scene_persists_and_reuses_unchanged_image(self, describe, has_text):
@@ -277,6 +277,8 @@ class AppTest(unittest.TestCase):
             first = self.client.post(url)
             self.assertEqual(first.status_code, 200)
             self.assertEqual(fal.subscribe.call_count, 2)
+            self.assertEqual(fal.subscribe.call_args.args[0], "fal-ai/flux-2-pro")
+            self.assertNotIn("image_urls", fal.subscribe.call_args.kwargs["arguments"])
             self.assertEqual(first.json["scene"]["description"], "A detective in a hall")
             self.client.post(f"/api/games/{game['id']}/moves", json={"player": "Ada", "action": "Ask a question"})
             describe.return_value = {"changed": False, "description": "Same hall"}
@@ -308,6 +310,9 @@ class AppTest(unittest.TestCase):
             describe.return_value = {"changed": False, "description": "A study"}
             retried = self.client.post(url, json={"retry": True})
             self.assertEqual(retried.status_code, 200)
+            self.assertEqual(fal.subscribe.call_args.args[0], "fal-ai/flux-2-pro/edit")
+            self.assertEqual(fal.subscribe.call_args.kwargs["arguments"]["image_urls"],
+                             [first.json["scene"]["image_data"]])
             updated = self.client.get(url + "s").json["scenes"]
             self.assertEqual(updated[:2], history)
             self.assertEqual(updated[-1]["image_id"], retried.json["scene"]["image_id"])
@@ -333,7 +338,16 @@ class AppTest(unittest.TestCase):
         response.headers.get_content_type.return_value = "image/jpeg"
         response.read.return_value = b"abc"
         with patch.dict(sys.modules, {"fal_client": fal}):
-            for turn in range(3):
+            scene_url = f"/api/games/{game['id']}/scene"
+            self.assertEqual(self.client.post(scene_url, json={"turn": 3}).status_code, 400)
+            targeted = self.client.post(scene_url, json={"turn": 2})
+            self.assertEqual(targeted.status_code, 200)
+            self.assertEqual(targeted.json["scene"]["turn_number"], 2)
+            self.assertEqual(len(describe.call_args.args[0]["moves"]), 2)
+            cached = self.client.post(scene_url, json={"turn": 2})
+            self.assertEqual(cached.json["scene"]["image_id"], targeted.json["scene"]["image_id"])
+            self.assertEqual(describe.call_count, 1)
+            for turn in range(2):
                 self.assertEqual(self.client.post(f"/api/games/{game['id']}/scene").status_code, 200)
                 self.assertEqual(len(describe.call_args.args[0]["moves"]), turn)
             history = self.client.get(f"/api/games/{game['id']}/scenes").json["scenes"]
@@ -507,6 +521,18 @@ class AppTest(unittest.TestCase):
         response = self.client.post(url, json={"timeframe": "Present", "location": "London", "details": " "})
         self.assertEqual(response.status_code, 200)
         self.assertNotIn("additional_details", generate.call_args.args[0])
+        adventure = self.client.post(url, json={"genre": "Adventure", "subgenre": " Space opera ",
+                                                "timeframe": "Far future", "location": "Europa",
+                                                "details": "A missing expedition"})
+        self.assertEqual(adventure.status_code, 200)
+        self.assertEqual(generate.call_args.args[0], {"genre": "Adventure", "subgenre": "Space opera",
+                         "timeframe": "Far future", "location": "Europa",
+                         "additional_details": "A missing expedition"})
+        revised = self.client.post(url, json={"prompt": "Add two rivals", "idea": adventure.json["idea"]})
+        self.assertEqual(revised.json["idea"]["subgenre"], "Space opera")
+        self.assertEqual(generate.call_args.args[0]["subgenre"], "Space opera")
+        self.assertEqual(self.client.post("/api/ideas", json={"idea": revised.json["idea"]})
+                         .json["idea"]["subgenre"], "Space opera")
         for body in ({"timeframe": "", "location": "London"}, {"timeframe": "Present"},
                      {"timeframe": "Present", "location": "London", "details": []}):
             self.assertEqual(self.client.post(url, json=body).status_code, 400)

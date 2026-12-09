@@ -303,6 +303,12 @@ def refresh_game_status(game_id):
     return {"items": json.loads(persisted["items_json"]), "through_turn": turn, "current": True}
 
 
+def read_subgenre(value):
+    if not isinstance(value, str) or len(value) > 80:
+        raise BadRequest("Subgenre must be text, at most 80 characters.")
+    return value.strip()
+
+
 def validate_idea(data):
     from .ai_client import FIELDS
     if not isinstance(data, dict):
@@ -311,6 +317,8 @@ def validate_idea(data):
                                120 if field == "title" else 1200) for field in FIELDS}
     if data.get("genre"):
         idea["genre"] = require_text(data["genre"], "Genre", 80)
+    if subgenre := read_subgenre(data.get("subgenre", "")):
+        idea["subgenre"] = subgenre
     return idea
 
 
@@ -318,6 +326,9 @@ def draft_idea(data):
     from .ai_client import generate_idea
     current = validate_idea(data["idea"]) if data.get("idea") is not None else None
     context = {"genre": require_text(data.get("genre") or (current or {}).get("genre") or "Mystery", "Genre", 80)}
+    subgenre = read_subgenre(data.get("subgenre", (current or {}).get("subgenre", "")))
+    if subgenre:
+        context["subgenre"] = subgenre
     if "timeframe" in data or "location" in data:
         context["timeframe"] = require_text(data.get("timeframe"), "Timeframe", 120)
         context["location"] = require_text(data.get("location"), "Location", 200)
@@ -334,7 +345,10 @@ def draft_idea(data):
         value = data.get(field)
         if value:
             context[field] = require_text(value, field, 80)
-    return public_idea({**generate_idea(context), "genre": context["genre"]})
+    idea = {**generate_idea(context), "genre": context["genre"]}
+    if subgenre:
+        idea["subgenre"] = subgenre
+    return public_idea(idea)
 
 
 def list_ideas():
@@ -397,6 +411,8 @@ def update_idea(idea_id, data):
         previous = json.loads(existing["definition_json"])
         if previous.get("genre") and not idea.get("genre"):
             idea["genre"] = previous["genre"]
+        if previous.get("subgenre") and "subgenre" not in data["idea"]:
+            idea["subgenre"] = previous["subgenre"]
         idea = public_idea(idea)
         if public_idea(previous).get("genre") == "Mystery" and idea.get("genre") == "Mystery":
             idea["ending"] = previous["ending"]

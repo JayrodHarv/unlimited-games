@@ -11,7 +11,7 @@ from urllib.request import Request, urlopen
 from urllib.error import URLError
 
 from flask import current_app
-from werkzeug.exceptions import BadGateway, Conflict, ServiceUnavailable
+from werkzeug.exceptions import BadGateway, BadRequest, Conflict, ServiceUnavailable
 from .db import get_db
 from .game_service import get_game
 
@@ -84,7 +84,7 @@ def describe_scene(game, previous):
         raise BadGateway("Could not describe the current scene. Please try again.") from None
 
 
-def generate_scene_image(game_id, description):
+def generate_scene_image(game_id, description, reference_image_id=None):
     model = os.environ.get("FAL_IMAGE_MODEL", "").strip() or "fal-ai/flux-2/turbo"
     try:
         import fal_client
@@ -98,6 +98,22 @@ def generate_scene_image(game_id, description):
         }
         if model == "fal-ai/flux-2/turbo":
             arguments["enable_prompt_expansion"] = False
+        if model == "fal-ai/flux-2-pro" and reference_image_id is not None:
+            reference = get_db().execute(
+                "SELECT image_data FROM scene_images WHERE id = ? AND game_id = ?",
+                (reference_image_id, game_id),
+            ).fetchone()
+            if reference is not None:
+                model = "fal-ai/flux-2-pro/edit"
+                arguments["image_urls"] = [reference["image_data"]]
+                arguments["prompt"] = (
+                    "Use the reference image for visual continuity. Preserve returning characters' "
+                    "faces, hair, and clothing unless the new scene explicitly changes them. Keep "
+                    "the same art style and palette. In the same location, preserve the layout and "
+                    "unchanged objects. If the location changes, show the new setting. Only depict "
+                    "people and objects appropriate to the new scene, and show only its visible changes. "
+                    + arguments["prompt"]
+                )
         result = fal_client.subscribe(model, arguments=arguments)
         image = result["images"][0]["url"]
         if isinstance(image, str) and image.startswith("https://"):
@@ -139,7 +155,7 @@ def generate_scene_image(game_id, description):
     return None if has_text else image
 
 
-def update_scene(game_id, retry=False):
+def update_scene(game_id, retry=False, turn=None):
     if not os.environ.get("FAL_KEY"):
         raise ServiceUnavailable("Scene images need FAL_KEY configured on the server.")
     with _guard:
@@ -150,10 +166,13 @@ def update_scene(game_id, retry=False):
         game = get_game(game_id)
         history = scene_history(game_id)
         existing = {item["turn_number"] for item in history}
-        missing = next((n for n in range(len(game["moves"]) + 1) if n not in existing), None)
+        if turn is not None and (type(turn) is not int or not 0 <= turn <= len(game["moves"])):
+            raise BadRequest("Scene turn does not exist.")
+        missing = (next((n for n in range(len(game["moves"]) + 1) if n not in existing), None)
+                   if turn is None else (None if turn in existing else turn))
         replacing = retry and missing is None
         if replacing:
-            missing = len(game["moves"])
+            missing = len(game["moves"]) if turn is None else turn
         elif missing is None:
             return current_scene(game_id)
         # Use only information available at that turn; later turns must not leak into old images.
@@ -164,7 +183,7 @@ def update_scene(game_id, retry=False):
         image = None
         if replacing or not previous or scene["changed"]:
             for _ in range(2):
-                image = generate_scene_image(game_id, scene["description"])
+                image = generate_scene_image(game_id, scene["description"], image_id)
                 if image is not None:
                     break
             if image is None:

@@ -6,8 +6,8 @@ players, and the complete ordered move history. Docker runs Gunicorn and keeps
 the SQLite database in a persistent volume. No Node build step or separate
 database container is needed.
 
-Mystery is the default genre. Enter a timeframe, location, complexity, and any
-additional details. For other genres or **Surprise me**, describe the game you want.
+Mystery is the default genre. For any genre, enter a timeframe and location.
+You can also enter a subgenre and additional details, and choose a complexity.
 AI returns a structured design with a premise, objective, setup, turns, rules,
 and ending. Ask for revisions as often as needed, then approve and save the idea.
 Saved ideas can start multiple independent play sessions with different players
@@ -49,7 +49,9 @@ paid images when you first reopen a long session. Images and descriptions are
 saved with the session.
 Missing keys or image errors do not undo moves, and the scene can be retried.
 Scene descriptions are sent to OpenAI and fal.ai; image generation incurs fal.ai
-charges. Character consistency and change detection depend on the AI models.
+charges. When using Pro, a changed scene uses FLUX.2 Pro Edit with the most recent
+approved image from an earlier turn as a reference. The opening image uses
+text-to-image. Character consistency and change detection depend on the AI models.
 
 ## AI configuration
 
@@ -184,9 +186,9 @@ localStorage only remembers which game to open in your browser.
 
 ## Design and persistence
 
-`POST /api/ideas/draft` takes `timeframe`, `location`, optional `details` and
-optional `complexity` for new mysteries. Other genres use `genre`, `prompt`,
-and optional `complexity`. Revisions take `prompt` and `idea`.
+`POST /api/ideas/draft` takes `genre`, `timeframe`, `location`, and optional
+`subgenre`, `details`, and `complexity` for new ideas. Prompt-only creation
+requests are also supported. Revisions take `prompt` and `idea`.
 It returns `{ "idea": ... }` without persisting it.
 `POST /api/ideas` takes `{ "idea": ... }`; required string fields are `title`,
 `premise`, `objective`, `setup`, `turns`, `rules`, and `ending`.

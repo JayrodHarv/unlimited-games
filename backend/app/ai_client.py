@@ -44,6 +44,7 @@ def generate_idea(context):
     failure = "AI could not produce a complete game idea. Please try again."
     idea = request_json(context, (
         "Design a complete playable text-based, turn-based game in the requested genre. "
+        "Use the supplied timeframe and location across genres, and use any subgenre to guide tone and mechanics. "
         "For a mystery, use the supplied setting and create a central mystery, leads, suspects, "
         "and clues that support player-led investigation. All returned fields are shown to players. "
         "For mysteries, keep the culprit, true motive, method, and final reveal out of all public "

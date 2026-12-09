@@ -131,7 +131,8 @@ def get_scene(game_id):
 @api.post("/games/<int:game_id>/scene")
 def update_scene(game_id):
     from .scene_service import update_scene
-    return jsonify(scene=update_scene(game_id, retry=request.is_json and body().get("retry") is True))
+    data = body() if request.is_json else {}
+    return jsonify(scene=update_scene(game_id, retry=data.get("retry") is True, turn=data.get("turn")))
 
 
 @api.get("/games/<int:game_id>/scenes")

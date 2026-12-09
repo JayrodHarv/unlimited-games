@@ -28,16 +28,12 @@
       <h1 tabindex="-1">New game idea</h1>
       <a href="#review" id="draft-link" data-page hidden>Continue your draft</a>
       <form id="create-form">
-        <label for="genre">Genre</label><select id="genre"><option selected>Mystery</option><option>Adventure</option><option>Strategy</option><option>Fantasy</option><option>Science fiction</option><option>Surprise me</option></select>
+        <label for="genre">Genre</label><select id="genre"><option selected>Mystery</option><option>Adventure</option><option>Strategy</option><option>Surprise me</option></select>
+        <label for="subgenre">Subgenre (optional)</label><input id="subgenre" maxlength="80" placeholder="For example, noir or space opera">
         <label for="complexity">Complexity</label><select id="complexity"><option>Simple</option><option>Moderate</option><option>Detailed</option></select>
-        <fieldset id="mystery-fields">
-          <label for="timeframe">Timeframe</label><input id="timeframe" maxlength="120" placeholder="For example, 1920s or present day" required>
-          <label for="location">Location</label><input id="location" maxlength="200" placeholder="For example, Chicago or a remote island" required>
-          <label for="details">Additional details (optional)</label><textarea id="details" rows="4" maxlength="5000"></textarea>
-        </fieldset>
-        <fieldset id="prompt-fields" hidden disabled>
-          <label for="prompt">Your game idea</label><textarea id="prompt" rows="5" maxlength="5000" placeholder="Explore a drifting space station where every room changes gravity…" required></textarea>
-        </fieldset>
+        <label for="timeframe">Timeframe</label><input id="timeframe" maxlength="120" placeholder="For example, 1920s or present day" required>
+        <label for="location">Location</label><input id="location" maxlength="200" placeholder="For example, Chicago or a remote island" required>
+        <label for="details">Additional details (optional)</label><textarea id="details" rows="4" maxlength="5000"></textarea>
         <button type="submit">Generate game idea</button>
       </form>
     </section>
