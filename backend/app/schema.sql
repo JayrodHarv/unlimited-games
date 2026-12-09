@@ -1,6 +1,8 @@
 CREATE TABLE IF NOT EXISTS games (
     id INTEGER PRIMARY KEY,
     title TEXT NOT NULL,
+    genre TEXT,
+    outcome TEXT CHECK (outcome IN ('victory', 'defeat')),
     rules TEXT NOT NULL,
     players_json TEXT NOT NULL,
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))

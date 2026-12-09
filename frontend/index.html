@@ -116,17 +116,12 @@
               </div>
               <p id="move-status" class="note play-status preserve" role="status"></p>
             </form>
+            <div id="game-result" hidden>
+              <button type="button" id="view-game-result">View game result</button>
+            </div>
           </section>
         </div>
         <aside class="play-sidebar" aria-label="Session reference and journal">
-          <div class="session-reference">
-            <details id="history-panel">
-              <summary>Move history <span id="move-count"></span></summary>
-              <p id="moves-empty" class="note">No moves recorded yet.</p>
-              <ol id="moves"></ol>
-            </details>
-            <details id="rules-panel"><summary>Game rules</summary><p id="game-rules" class="preserve"></p></details>
-          </div>
           <section id="game-status" aria-labelledby="game-status-heading" hidden>
             <h2 id="game-status-heading">Game status</h2>
             <dl id="game-status-items"></dl>
@@ -143,10 +138,25 @@
             <p id="notes-empty" class="note">Save clues, items, or details your group wants to remember.</p>
             <ul id="game-notes" role="list"></ul>
           </section>
+          <div class="session-reference">
+            <details id="history-panel">
+              <summary>Move history</summary>
+              <p id="moves-empty" class="note">No moves recorded yet.</p>
+              <ol id="moves"></ol>
+            </details>
+            <details id="rules-panel"><summary>Game rules</summary><p id="game-rules" class="preserve"></p></details>
+          </div>
         </aside>
       </div>
     </div>
   </main>
+  <dialog id="game-over-dialog" aria-labelledby="game-over-title" aria-describedby="game-over-summary">
+    <h2 id="game-over-title" tabindex="-1" autofocus></h2>
+    <p id="game-over-summary" class="preserve"></p>
+    <p id="game-over-error" role="alert"></p>
+    <button type="button" id="play-again">Play again</button>
+    <button type="button" id="game-over-menu">Main menu</button>
+  </dialog>
   <dialog id="edit-dialog">
     <form id="edit-form">
       <h2 id="edit-heading">Edit</h2>

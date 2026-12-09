@@ -25,6 +25,11 @@ def init_app(app):
         connection = get_db()
         connection.execute("PRAGMA journal_mode = WAL")
         connection.executescript(Path(__file__).with_name("schema.sql").read_text())
+        game_columns = {row["name"] for row in connection.execute("PRAGMA table_info(games)")}
+        if "genre" not in game_columns:
+            connection.execute("ALTER TABLE games ADD COLUMN genre TEXT")
+        if "outcome" not in game_columns:
+            connection.execute("ALTER TABLE games ADD COLUMN outcome TEXT CHECK (outcome IN ('victory', 'defeat'))")
         columns = {row["name"] for row in connection.execute("PRAGMA table_info(moves)")}
         for name in ("referee_explanation", "referee_state", "referee_response"):
             if name not in columns:

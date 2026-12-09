@@ -35,12 +35,17 @@ def get_game(game_id):
     return jsonify(game_service.get_game(game_id))
 
 
+@api.post("/games/<int:game_id>/replay")
+def replay_game(game_id):
+    return jsonify(game_service.replay_game(game_id)), 201
+
+
 @api.post("/games/<int:game_id>/moves")
 def move(game_id):
     result = game_service.record_move(game_id, body())
     if "pending_roll" in result:
         return jsonify(result), 202
-    return jsonify(result), 201 if result["ruling"]["accepted"] else 200
+    return jsonify(result), 201 if result["ruling"]["consumes_turn"] else 200
 
 
 @api.post("/games/<int:game_id>/moves/roll")
@@ -51,7 +56,7 @@ def roll_move(game_id):
 @api.post("/games/<int:game_id>/moves/resolve")
 def resolve_move(game_id):
     result = game_service.resolve_roll(game_id, body().get("token"))
-    return jsonify(result), 201 if result["ruling"]["accepted"] else 200
+    return jsonify(result), 201 if result["ruling"]["consumes_turn"] else 200
 
 
 @api.post("/games/<int:game_id>/moves/<int:turn_number>/audio")

@@ -113,6 +113,11 @@ dialog::backdrop { background: #0009; }
 .turn-scene { display: block; max-width: 100%; max-height: 260px; height: auto; border-radius: 8px; margin: 8px 0; }
 #move-form { padding: 18px 22px; }
 #turn-heading { margin: 0; color: #a7e2c7; font-size: 1rem; }
+#game-result { padding: 18px 22px; }
+#view-game-result { margin: 0; }
+#game-over-error { color: #ffc7a2; }
+#game-over-error:empty { display: none; }
+#game-over-summary { max-height: 45vh; overflow: auto; }
 #dice-check { margin-top: 12px; padding: 14px; border: 1px solid #465170; border-radius: 8px; background: #192536; }
 #dice-check h3 { margin: 0 0 6px; }
 #dice-check p { margin: 4px 0; }
@@ -122,7 +127,6 @@ dialog::backdrop { background: #0009; }
 .play-status:empty { margin: 0; }
 .session-reference details { background: #19212e; border: 1px solid #303b4c; border-radius: 9px; padding: 10px 14px; min-width: 0; }
 .session-reference summary { color: #d6e0ee; font-size: .9rem; font-weight: 600; }
-#move-count { margin-left: 5px; color: #aab6c9; font-weight: 400; }
 #moves { list-style: none; margin: 0; padding: 0; max-height: 60vh; overflow-y: auto; }
 #moves li:last-child { border-bottom: 0; }
 #moves strong { color: #a7e2c7; font-size: .85rem; }

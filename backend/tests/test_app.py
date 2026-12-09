@@ -123,7 +123,8 @@ class AppTest(unittest.TestCase):
         self.narrator_patch.stop()
         provider = MagicMock()
         urlopen.return_value.__enter__.return_value = provider
-        ruling = {"accepted": True, "response": "A door opens.", "explanation": "Allowed", "state": "Door open"}
+        ruling = {"accepted": True, "consumes_turn": True, "response": "A door opens.",
+                  "explanation": "Allowed", "state": "Door open"}
         game = self.create_game()
         url = f"/api/games/{game['id']}/moves"
         provider.read.side_effect = [json.dumps({"choices": [{"finish_reason": "stop", "message": {"content": json.dumps(ruling)}}]}),
@@ -174,6 +175,59 @@ class AppTest(unittest.TestCase):
         self.assertEqual(resolved.json["game"]["moves"][0]["dice_roll"], expected)
         self.assertIsNone(resolved.json["game"]["pending_roll"])
         self.assertEqual(restarted.post(base + "/moves/resolve", json=token).status_code, 409)
+
+    def test_rule_and_inventory_questions_leave_the_turn_number_unchanged(self):
+        game = self.create_game()
+        base = f"/api/games/{game['id']}"
+        action = {"player": "Ada", "action": "I open the study door."}
+        self.assertEqual(self.client.post(base + "/moves", json=action).json["game"]["moves"][0]["turn_number"], 1)
+        self.referee.return_value = {"accepted": True, "consumes_turn": False,
+                                     "explanation": "You have a brass key.", "state": "Unchanged"}
+        self.narrator.return_value = "You have a brass key."
+        for question in ("How does initiative work?", "What items do I have?"):
+            response = self.client.post(base + "/moves", json={"player": "Lin", "action": question})
+            self.assertEqual(response.status_code, 200)
+            self.assertTrue(response.json["ruling"]["accepted"])
+            self.assertFalse(response.json["ruling"]["consumes_turn"])
+            self.assertEqual([move["turn_number"] for move in response.json["game"]["moves"]], [1])
+            self.assertFalse(self.narrator.call_args.args[3]["consumes_turn"])
+        self.referee.return_value = {"accepted": True, "consumes_turn": True,
+                                     "explanation": "The key fits.", "state": "Unlocked"}
+        response = self.client.post(base + "/moves", json={"player": "Lin", "action": "Can I use the brass key to unlock the chest?"})
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual([move["turn_number"] for move in response.json["game"]["moves"]], [1, 2])
+
+    def test_finished_games_persist_outcome_and_play_again_starts_clean(self):
+        for outcome in ("victory", "defeat"):
+            with self.subTest(outcome=outcome):
+                game = self.create_game()
+                base = f"/api/games/{game['id']}"
+                action = {"player": "Ada", "action": "Make the final attempt."}
+                self.assertEqual(self.client.post(base + "/replay").status_code, 409)
+                self.client.post(base + "/notes", json={"text": "A clue from the first session"})
+                self.referee.return_value = {"accepted": True, "consumes_turn": False, "outcome": outcome,
+                                             "explanation": "Clarification", "state": "Unchanged"}
+                clarification = self.client.post(base + "/moves", json={"player": "Ada", "action": "What are the rules?"})
+                self.assertIsNone(clarification.json["game"]["outcome"])
+                self.referee.return_value = {"accepted": True, "consumes_turn": True, "outcome": outcome,
+                                             "explanation": "The game has ended", "state": "Finished"}
+                finished = self.client.post(base + "/moves", json=action)
+                self.assertEqual(finished.status_code, 201)
+                self.assertEqual(finished.json["game"]["outcome"], outcome)
+                self.assertEqual(len(finished.json["game"]["moves"]), 1)
+                restarted = create_app(self.path).test_client()
+                self.assertEqual(restarted.get(base).json["outcome"], outcome)
+                self.assertEqual(restarted.post(base + "/moves", json=action).status_code, 409)
+                replay = restarted.post(base + "/replay")
+                self.assertEqual(replay.status_code, 201)
+                self.assertNotEqual(replay.json["id"], game["id"])
+                for field in ("title", "rules", "players", "genre"):
+                    self.assertEqual(replay.json[field], game[field])
+                self.assertIsNone(replay.json["outcome"])
+                self.assertEqual(replay.json["moves"], [])
+                self.assertEqual(replay.json["notes"], [])
+                self.assertIsNone(replay.json["pending_roll"])
+                self.assertEqual(restarted.get(base).json["outcome"], outcome)
 
     def test_stale_referee_result_is_not_saved(self):
         game = self.create_game()
@@ -456,6 +510,38 @@ class AppTest(unittest.TestCase):
         for body in ({"timeframe": "", "location": "London"}, {"timeframe": "Present"},
                      {"timeframe": "Present", "location": "London", "details": []}):
             self.assertEqual(self.client.post(url, json=body).status_code, 400)
+
+    @patch("app.ai_client.generate_idea")
+    def test_mystery_endings_are_public_procedure_and_legacy_solution_stays_private(self, generate):
+        secret = "The culprit was Rowan, who poisoned the tea to inherit the estate."
+        idea = {**self.idea(), "premise": "Investigate a murder at the estate.", "ending": secret}
+        generate.return_value = idea
+        draft = self.client.post("/api/ideas/draft", json={"genre": "Mystery", "prompt": "An estate mystery"})
+        self.assertEqual(draft.status_code, 200)
+        self.assertIn("final accusation", draft.json["idea"]["ending"])
+        self.assertNotIn(secret, draft.get_data(as_text=True))
+        saved = self.client.post("/api/ideas", json={"idea": {**idea, "genre": "Mystery"}})
+        self.assertNotIn(secret, saved.get_data(as_text=True))
+        adventure = self.client.post("/api/ideas", json={"idea": {**idea, "genre": "Adventure"}})
+        self.assertEqual(adventure.json["idea"]["ending"], secret)
+
+        with sqlite3.connect(self.path) as connection:
+            legacy_id = connection.execute("INSERT INTO ideas (definition_json) VALUES (?)",
+                                           (json.dumps(idea),)).lastrowid
+        legacy_idea = next(item["idea"] for item in self.client.get("/api/ideas").json["ideas"]
+                           if item["id"] == legacy_id)
+        self.assertEqual(legacy_idea["ending"], draft.json["idea"]["ending"])
+        game = self.client.post(f"/api/ideas/{legacy_id}/instances", json={"players": ["Ada"]}).json
+        game_url = f"/api/games/{game['id']}"
+        self.assertIn("final accusation", game["rules"])
+        self.assertNotIn(secret, game["rules"])
+        self.assertNotIn(secret, self.client.get(game_url).get_data(as_text=True))
+        self.assertNotIn(secret, self.client.get("/api/games").get_data(as_text=True))
+        result = self.client.post(game_url + "/moves", json={"player": "Ada", "action": "Investigate the study"})
+        self.assertEqual(result.status_code, 201)
+        self.assertEqual(self.referee.call_args.args[0]["private_solution"], secret)
+        self.assertNotIn("private_solution", self.narrator.call_args.args[0])
+        self.assertNotIn(secret, result.get_data(as_text=True))
 
     def test_independent_instances_and_invalid_players(self):
         saved = self.client.post("/api/ideas", json={"idea": self.idea()}).json

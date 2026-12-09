@@ -29,7 +29,10 @@ for (const link of document.querySelectorAll("[data-page]")) {
     $("message").textContent = "";
     showView(view);
     focusView(view);
-    if (view === "active-game") refreshScene(activeGame.id);
+    if (view === "active-game") {
+      refreshScene(activeGame.id);
+      if (activeGame.outcome) showGameOver();
+    }
   });
 }
 
@@ -249,13 +252,15 @@ function renderGame(game, focusTitle = false) {
   $("turn-narration").hidden = !latest?.referee_response?.trim();
   $("turn-number").textContent = (latest?.turn_number ?? 0) + 1;
   $("latest-label").hidden = !latest;
-  $("latest-label").textContent = latest ? `Latest move · Turn ${latest.turn_number} · ${latest.player}` : "";
+  $("latest-label").textContent = latest ? `Latest move · ${latest.player}` : "";
   $("latest-heading").textContent = latest?.referee_response ? "What happened" : latest?.player ?? "Ready to play";
   $("latest-roll").hidden = !latest?.dice_roll;
   $("latest-roll").textContent = latest?.dice_roll ? diceSummary(latest.dice_roll) : "";
   $("latest-action").textContent = latest?.referee_response || latest?.action || "Open the rules to get set up, then submit the first move.";
+  $("move-form").hidden = Boolean(game.outcome);
+  $("game-result").hidden = !game.outcome;
+  $("view-game-result").textContent = game.outcome === "victory" ? "View victory" : "View defeat";
   showPendingRoll(game.pending_roll);
-  $("move-count").textContent = game.moves.length;
   $("moves-empty").hidden = Boolean(latest);
   $("moves").replaceChildren(...game.moves.map((move) => {
     const item = document.createElement("li");
@@ -300,7 +305,33 @@ function renderGame(game, focusTitle = false) {
   refreshScene(game.id);
   localStorage.setItem("activeGameId", String(game.id));
   if (opening && focusTitle) focusView("active-game");
+  if (game.outcome) showGameOver();
 }
+
+function showGameOver() {
+  const dialog = $("game-over-dialog");
+  $("game-over-title").textContent = activeGame.outcome === "victory" ? "Victory" : "Defeat";
+  $("game-over-summary").textContent = activeGame.moves.at(-1)?.referee_response || "";
+  $("game-over-error").textContent = "";
+  if (!dialog.open) dialog.showModal();
+}
+
+$("view-game-result").addEventListener("click", showGameOver);
+$("game-over-dialog").addEventListener("cancel", (event) => {
+  if (busy) event.preventDefault();
+});
+$("game-over-menu").addEventListener("click", () => {
+  $("game-over-dialog").close();
+  localStorage.removeItem("activeGameId");
+  showView("empty");
+  focusView("empty");
+});
+$("play-again").addEventListener("click", () => perform(async () => {
+  const game = await api(`/games/${activeGame.id}/replay`, {});
+  $("game-over-dialog").close();
+  renderGame(game, true);
+  await loadGames();
+}, $("game-over-error")));
 
 async function refreshGameStatus(game) {
   const progress = $("game-status-progress");
@@ -309,7 +340,8 @@ async function refreshGameStatus(game) {
   try {
     const status = await api(`/games/${game.id}/status`, {});
     if (activeGame !== game) return;
-    $("game-status-items").replaceChildren(...status.items.map(({label, value}) => {
+    const items = status.items.filter(({label}) => !/\bturns?\b/i.test(label));
+    $("game-status-items").replaceChildren(...items.map(({label, value}) => {
       const row = document.createElement("div");
       const name = document.createElement("dt");
       const amount = document.createElement("dd");
@@ -318,9 +350,9 @@ async function refreshGameStatus(game) {
       row.append(name, amount);
       return row;
     }));
-    $("game-status").hidden = !status.items.length;
-    progress.hidden = status.current || !status.items.length;
-    progress.textContent = status.through_turn ? `Last updated after turn ${status.through_turn}.` : "Showing starting values.";
+    $("game-status").hidden = !items.length;
+    progress.hidden = status.current || !items.length;
+    progress.textContent = "Showing the last saved status.";
   } catch {
     if (activeGame === game) progress.textContent = "Status could not update.";
   }
@@ -389,7 +421,7 @@ async function loadGames() {
   return result.games;
 }
 
-const ideaFields = {premise: "Premise", objective: "Objective", setup: "Setup", turns: "Each turn", rules: "Rules & resolution", ending: "How it ends"};
+const ideaFields = {premise: "Premise", objective: "Objective", setup: "Setup", turns: "Each turn", rules: "Rules", ending: "How to end the game"};
 
 function renderIdea(idea, id = null) {
   const opening = $("review").hidden;
@@ -563,7 +595,7 @@ $("start-form").addEventListener("submit", (event) => {
 
 $("move-form").addEventListener("submit", (event) => {
   event.preventDefault();
-  if (activeGame?.pending_roll) return;
+  if (activeGame?.pending_roll || activeGame?.outcome) return;
   perform(async () => {
     const action = $("action").value;
     $("move-status").textContent = "The referee is reviewing your move…";
@@ -581,14 +613,14 @@ $("move-form").addEventListener("submit", (event) => {
 });
 
 function showMoveOutcome({game, ruling}, action) {
-  if (ruling.accepted || activeGame.pending_roll) renderGame(game);
+  if (ruling.consumes_turn || activeGame.pending_roll) renderGame(game);
   if (!ruling.accepted) {
     const roll = ruling.dice_roll ? `${diceSummary(ruling.dice_roll)}\n` : "";
     $("move-status").textContent = `${roll}Move rejected. ${ruling.response}\n${ruling.explanation}`;
     return;
   }
   if ($("action").value === action) $("action").value = "";
-  $("move-status").textContent = "Move accepted.";
+  $("move-status").textContent = game.outcome ? "" : ruling.consumes_turn ? "Move accepted." : ruling.response;
 }
 
 $("roll-dice").addEventListener("click", () => {
