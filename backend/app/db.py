@@ -29,6 +29,8 @@ def init_app(app):
         for name in ("referee_explanation", "referee_state", "referee_response"):
             if name not in columns:
                 connection.execute(f"ALTER TABLE moves ADD COLUMN {name} TEXT")
+        if "dice_roll" not in columns:
+            connection.execute("ALTER TABLE moves ADD COLUMN dice_roll TEXT")
         # Preserve the latest scene created by earlier versions, once per session.
         connection.execute("INSERT INTO scene_images (game_id, description, image_data) "
                            "SELECT s.game_id, s.description, s.image_data FROM scenes s "

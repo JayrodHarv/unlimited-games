@@ -177,6 +177,32 @@ $("narration-audio").addEventListener("error", () => {
   $("narration-status").textContent = "Could not play narration audio. Please try again.";
 });
 
+function diceLabel(group) {
+  const keep = group.keep === "all" ? "" : ` (keep ${group.keep})`;
+  return `${group.count}d${group.sides}${keep}`;
+}
+
+function diceModifier(value) {
+  if (!value) return "";
+  return value > 0 ? ` + ${value}` : ` − ${Math.abs(value)}`;
+}
+
+function diceSummary(result) {
+  const groups = result.dice.map((group) => `${diceLabel(group)} [${group.values.join(", ")}]`);
+  return `${groups.join(" + ")}${diceModifier(result.modifier)} → ${result.total}`;
+}
+
+function showPendingRoll(pending) {
+  $("move-inputs").hidden = Boolean(pending);
+  $("dice-check").hidden = !pending;
+  if (!pending) return;
+  $("dice-action").textContent = `${pending.player} · ${pending.action}`;
+  $("dice-reason").textContent = pending.reason;
+  $("dice-spec").textContent = pending.dice.map(diceLabel).join(" + ") + diceModifier(pending.modifier);
+  $("dice-result").textContent = pending.result ? diceSummary(pending.result) : "";
+  $("roll-dice").textContent = pending.result ? "Resolve move" : "Roll dice";
+}
+
 function renderGame(game, focusTitle = false) {
   const changedGame = activeGame?.id !== game.id;
   const opening = changedGame || $("active-game").hidden;
@@ -225,7 +251,10 @@ function renderGame(game, focusTitle = false) {
   $("latest-label").hidden = !latest;
   $("latest-label").textContent = latest ? `Latest move · Turn ${latest.turn_number} · ${latest.player}` : "";
   $("latest-heading").textContent = latest?.referee_response ? "What happened" : latest?.player ?? "Ready to play";
+  $("latest-roll").hidden = !latest?.dice_roll;
+  $("latest-roll").textContent = latest?.dice_roll ? diceSummary(latest.dice_roll) : "";
   $("latest-action").textContent = latest?.referee_response || latest?.action || "Open the rules to get set up, then submit the first move.";
+  showPendingRoll(game.pending_roll);
   $("move-count").textContent = game.moves.length;
   $("moves-empty").hidden = Boolean(latest);
   $("moves").replaceChildren(...game.moves.map((move) => {
@@ -236,6 +265,12 @@ function renderGame(game, focusTitle = false) {
     text.className = "preserve";
     text.textContent = move.action;
     item.append(heading, text);
+    if (move.dice_roll) {
+      const roll = document.createElement("p");
+      roll.className = "dice-result";
+      roll.textContent = diceSummary(move.dice_roll);
+      item.append(roll);
+    }
     const image = document.createElement("img");
     image.className = "turn-scene";
     image.dataset.turn = String(move.turn_number);
@@ -528,19 +563,46 @@ $("start-form").addEventListener("submit", (event) => {
 
 $("move-form").addEventListener("submit", (event) => {
   event.preventDefault();
+  if (activeGame?.pending_roll) return;
   perform(async () => {
     const action = $("action").value;
     $("move-status").textContent = "The referee is reviewing your move…";
-    const {game, ruling} = await api(`/games/${activeGame.id}/moves`, {
+    const result = await api(`/games/${activeGame.id}/moves`, {
       player: $("player").value, action,
     });
-    if (!ruling.accepted) {
-      $("move-status").textContent = `Move rejected. ${ruling.response}\n${ruling.explanation}`;
+    if (result.pending_roll) {
+      activeGame.pending_roll = result.pending_roll;
+      showPendingRoll(result.pending_roll);
+      $("move-status").textContent = "";
       return;
     }
-    renderGame(game);
-    if ($("action").value === action) $("action").value = "";
-    $("move-status").textContent = "Move accepted.";
+    showMoveOutcome(result, action);
+  }, $("move-status"));
+});
+
+function showMoveOutcome({game, ruling}, action) {
+  if (ruling.accepted || activeGame.pending_roll) renderGame(game);
+  if (!ruling.accepted) {
+    const roll = ruling.dice_roll ? `${diceSummary(ruling.dice_roll)}\n` : "";
+    $("move-status").textContent = `${roll}Move rejected. ${ruling.response}\n${ruling.explanation}`;
+    return;
+  }
+  if ($("action").value === action) $("action").value = "";
+  $("move-status").textContent = "Move accepted.";
+}
+
+$("roll-dice").addEventListener("click", () => {
+  perform(async () => {
+    let pending = activeGame?.pending_roll;
+    if (!pending) return;
+    const path = `/games/${activeGame.id}/moves`;
+    if (!pending.result) {
+      ({pending_roll: pending} = await api(`${path}/roll`, {token: pending.token}));
+      activeGame.pending_roll = pending;
+      showPendingRoll(pending);
+    }
+    $("move-status").textContent = "Resolving your move…";
+    showMoveOutcome(await api(`${path}/resolve`, {token: pending.token}), pending.action);
   }, $("move-status"));
 });
 

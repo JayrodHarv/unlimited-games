@@ -113,6 +113,11 @@ dialog::backdrop { background: #0009; }
 .turn-scene { display: block; max-width: 100%; max-height: 260px; height: auto; border-radius: 8px; margin: 8px 0; }
 #move-form { padding: 18px 22px; }
 #turn-heading { margin: 0; color: #a7e2c7; font-size: 1rem; }
+#dice-check { margin-top: 12px; padding: 14px; border: 1px solid #465170; border-radius: 8px; background: #192536; }
+#dice-check h3 { margin: 0 0 6px; }
+#dice-check p { margin: 4px 0; }
+#dice-check p:empty { display: none; }
+#dice-spec, .dice-result { color: #a7e2c7; font-weight: 650; overflow-wrap: anywhere; }
 .play-status { margin: 8px 0 0; color: #ffc7a2; }
 .play-status:empty { margin: 0; }
 .session-reference details { background: #19212e; border: 1px solid #303b4c; border-radius: 9px; padding: 10px 14px; min-width: 0; }

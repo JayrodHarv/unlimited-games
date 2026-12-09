@@ -87,6 +87,7 @@
               <img id="scene-image" alt="" hidden>
               <p class="eyebrow" id="latest-label" hidden></p>
               <h2 id="latest-heading">Ready to play</h2>
+              <p id="latest-roll" class="dice-result" hidden></p>
               <p id="latest-action" class="preserve">Open the rules to get set up, then record the first move.</p>
               <div id="turn-narration" hidden>
                 <button id="play-narration" type="button" aria-describedby="narration-disclosure">Play narration</button>
@@ -99,10 +100,20 @@
             </div>
             <form id="move-form">
               <h2 id="turn-heading">Turn <span id="turn-number">1</span></h2>
-              <label for="player">Player taking this turn</label><select id="player"></select>
-              <label for="action">Move</label>
-              <textarea id="action" rows="2" maxlength="5000" placeholder="What does this player do?" required></textarea>
-              <button type="submit">Submit move</button>
+              <div id="move-inputs">
+                <label for="player">Player taking this turn</label><select id="player"></select>
+                <label for="action">Move</label>
+                <textarea id="action" rows="2" maxlength="5000" placeholder="What does this player do?" required></textarea>
+                <button type="submit">Submit move</button>
+              </div>
+              <div id="dice-check" role="group" aria-labelledby="dice-heading" hidden>
+                <h3 id="dice-heading">Dice roll</h3>
+                <p id="dice-action" class="preserve"></p>
+                <p id="dice-reason" class="preserve"></p>
+                <p id="dice-spec"></p>
+                <p id="dice-result" class="dice-result" role="status"></p>
+                <button type="button" id="roll-dice">Roll dice</button>
+              </div>
               <p id="move-status" class="note play-status preserve" role="status"></p>
             </form>
           </section>

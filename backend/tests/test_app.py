@@ -136,6 +136,45 @@ class AppTest(unittest.TestCase):
         self.assertEqual(self.client.post(url, json={"player": "Lin", "action": "Enter"}).status_code, 502)
         self.assertEqual(len(self.client.get(f"/api/games/{game['id']}").json["moves"]), 1)
 
+    @patch("app.game_service.secrets.randbelow", side_effect=[2, 16, 4])
+    def test_required_dice_roll_persists_before_narration_and_cannot_be_rerolled(self, random_die):
+        game = self.create_game()
+        base = f"/api/games/{game['id']}"
+        move = {"player": "Ada", "action": "Force the door"}
+        request = {"dice": [{"count": 2, "sides": 20, "keep": "highest"},
+                            {"count": 1, "sides": 6, "keep": "all"}],
+                   "modifier": -2, "reason": "Force the door with advantage."}
+        self.referee.return_value = {"roll_required": request}
+        pending = self.client.post(base + "/moves", json=move)
+        self.assertEqual(pending.status_code, 202)
+        token = {"token": pending.json["pending_roll"]["token"]}
+        self.assertEqual(self.client.post(base + "/moves/resolve", json=token).status_code, 409)
+        self.assertEqual(self.client.post(base + "/moves", json=move).status_code, 409)
+        self.narrator.assert_not_called()
+
+        rolled = self.client.post(base + "/moves/roll", json=token).json["pending_roll"]["result"]
+        self.assertEqual([group["values"] for group in rolled["dice"]], [[3, 17], [5]])
+        self.assertEqual(rolled["total"], 20)
+        restarted = create_app(self.path).test_client()
+        self.assertEqual(restarted.get(base).json["pending_roll"]["result"], rolled)
+        self.assertEqual(restarted.post(base + "/moves/roll", json=token).json["pending_roll"]["result"], rolled)
+        self.assertEqual(random_die.call_count, 3)
+        self.narrator.assert_not_called()
+
+        self.referee.return_value = {"accepted": True, "explanation": "Passed the check", "state": "Door open"}
+        self.narrator.side_effect = BadGateway("Try again")
+        self.assertEqual(restarted.post(base + "/moves/resolve", json=token).status_code, 502)
+        self.assertEqual(restarted.get(base).json["moves"], [])
+        self.narrator.side_effect = None
+        resolved = restarted.post(base + "/moves/resolve", json=token)
+        self.assertEqual(resolved.status_code, 201)
+        expected = {**rolled, "reason": request["reason"]}
+        self.assertEqual(self.referee.call_args.args[3], expected)
+        self.assertEqual(self.narrator.call_args.args[3]["dice_roll"], expected)
+        self.assertEqual(resolved.json["game"]["moves"][0]["dice_roll"], expected)
+        self.assertIsNone(resolved.json["game"]["pending_roll"])
+        self.assertEqual(restarted.post(base + "/moves/resolve", json=token).status_code, 409)
+
     def test_stale_referee_result_is_not_saved(self):
         game = self.create_game()
         url = f"/api/games/{game['id']}"

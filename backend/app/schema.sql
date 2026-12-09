@@ -27,6 +27,15 @@ CREATE TABLE IF NOT EXISTS move_audio (
     move_id INTEGER PRIMARY KEY REFERENCES moves(id) ON DELETE CASCADE,
     audio_data BLOB NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS pending_rolls (
+    game_id INTEGER PRIMARY KEY REFERENCES games(id) ON DELETE CASCADE,
+    token TEXT NOT NULL,
+    player TEXT NOT NULL,
+    action TEXT NOT NULL,
+    request_json TEXT NOT NULL,
+    result_json TEXT
+);
 CREATE TABLE IF NOT EXISTS idea_instances (
     game_id INTEGER PRIMARY KEY REFERENCES games(id),
     idea_id INTEGER NOT NULL REFERENCES ideas(id)

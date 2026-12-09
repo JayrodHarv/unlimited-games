@@ -2,10 +2,16 @@
 import hashlib
 import json
 import os
+import secrets
+import threading
+from uuid import uuid4
 
 from werkzeug.exceptions import BadGateway, BadRequest, Conflict, NotFound, ServiceUnavailable
 
 from .db import get_db
+
+_resolving_rolls = set()
+_roll_guard = threading.Lock()
 
 
 def require_text(value, name, limit):
@@ -38,6 +44,9 @@ def get_game(game_id):
     game["moves"] = [dict(move) for move in get_db().execute(
         "SELECT * FROM moves WHERE game_id = ? ORDER BY turn_number", (game_id,)
     )]
+    for move in game["moves"]:
+        move["dice_roll"] = json.loads(move["dice_roll"]) if move["dice_roll"] else None
+    game["pending_roll"] = pending_roll(game_id)
     game["notes"] = list_notes(game_id)
     return game
 
@@ -89,26 +98,110 @@ def create_game(data, commit=True):
     return get_game(cursor.lastrowid)
 
 
+def pending_roll(game_id):
+    row = get_db().execute("SELECT * FROM pending_rolls WHERE game_id = ?", (game_id,)).fetchone()
+    if row is None:
+        return None
+    return {"token": row["token"], "player": row["player"], "action": row["action"],
+            **json.loads(row["request_json"]),
+            "result": json.loads(row["result_json"]) if row["result_json"] else None}
+
+
+def require_pending_roll(pending, token):
+    if pending is None or pending["token"] != token:
+        raise Conflict("This dice request is no longer active. Reopen the session to see the current turn.")
+
+
+def roll_dice(game_id, token):
+    connection = get_db()
+    with connection:
+        connection.execute("BEGIN IMMEDIATE")
+        pending = pending_roll(game_id)
+        require_pending_roll(pending, token)
+        if pending["result"] is None:
+            groups = []
+            total = pending["modifier"]
+            for group in pending["dice"]:
+                values = [secrets.randbelow(group["sides"]) + 1 for _ in range(group["count"])]
+                subtotal = {"all": sum, "highest": max, "lowest": min}[group["keep"]](values)
+                groups.append({**group, "values": values, "subtotal": subtotal})
+                total += subtotal
+            pending["result"] = {"dice": groups, "modifier": pending["modifier"], "total": total}
+            connection.execute("UPDATE pending_rolls SET result_json = ? WHERE game_id = ?",
+                               (json.dumps(pending["result"]), game_id))
+    return pending
+
+
+def check_move_snapshot(current, before):
+    if any(current[key] != before[key] for key in ("title", "rules", "players", "moves", "created_at", "pending_roll")):
+        raise Conflict("The game changed while the move was being reviewed. Reopen the session to see the current turn.")
+
+
 def record_move(game_id, data):
     player = require_text(data.get("player"), "Player", 80)
     action = require_text(data.get("action"), "Action", 5000)
-    from .ai_client import referee_move, narrate_move
+    from .ai_client import referee_move
     game = get_game(game_id)
+    if game["pending_roll"]:
+        raise Conflict("Finish the pending dice roll before submitting another move.")
     if player not in game["players"]:
         raise BadRequest("Player must belong to this game.")
     ruling = referee_move(game, player, action)
+    if "roll_required" not in ruling:
+        return finish_move(game, player, action, ruling)
+    token = uuid4().hex
+    connection = get_db()
+    with connection:
+        connection.execute("BEGIN IMMEDIATE")
+        check_move_snapshot(get_game(game_id), game)
+        connection.execute(
+            "INSERT INTO pending_rolls (game_id, token, player, action, request_json) VALUES (?, ?, ?, ?, ?)",
+            (game_id, token, player, action, json.dumps(ruling["roll_required"])),
+        )
+    return {"pending_roll": pending_roll(game_id)}
+
+
+def resolve_roll(game_id, token):
+    from .ai_client import referee_move
+
+    game = get_game(game_id)
+    pending = game["pending_roll"]
+    require_pending_roll(pending, token)
+    if pending["result"] is None:
+        raise Conflict("Roll the dice before resolving this move.")
+    with _roll_guard:
+        if game_id in _resolving_rolls:
+            raise Conflict("This move is already being resolved.")
+        _resolving_rolls.add(game_id)
+    try:
+        require_pending_roll(pending_roll(game_id), token)
+        roll = {**pending["result"], "reason": pending["reason"]}
+        ruling = referee_move(game, pending["player"], pending["action"], roll)
+        return finish_move(game, pending["player"], pending["action"], {**ruling, "dice_roll": roll})
+    finally:
+        with _roll_guard:
+            _resolving_rolls.discard(game_id)
+
+
+def finish_move(game, player, action, ruling):
+    from .ai_client import narrate_move
+
+    game_id = game["id"]
     ruling["response"] = narrate_move(game, player, action, ruling)
     connection = get_db()
     with connection:
         connection.execute("BEGIN IMMEDIATE")
-        current = get_game(game_id)
-        if any(current[key] != game[key] for key in ("title", "rules", "players", "moves", "created_at")):
-            raise Conflict("The game changed while the move was being reviewed. Please submit it again.")
+        check_move_snapshot(get_game(game_id), game)
         if ruling["accepted"]:
+            dice_roll = ruling.get("dice_roll")
             connection.execute(
-                "INSERT INTO moves (game_id, turn_number, player, action, referee_explanation, referee_state, referee_response) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (game_id, len(game["moves"]) + 1, player, action, ruling["explanation"], ruling["state"], ruling["response"]),
+                "INSERT INTO moves (game_id, turn_number, player, action, referee_explanation, referee_state, "
+                "referee_response, dice_roll) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (game_id, len(game["moves"]) + 1, player, action, ruling["explanation"], ruling["state"],
+                 ruling["response"], json.dumps(dice_roll) if dice_roll else None),
             )
+        if game["pending_roll"]:
+            connection.execute("DELETE FROM pending_rolls WHERE game_id = ?", (game_id,))
     return {"game": get_game(game_id), "ruling": ruling}
 
 
@@ -249,6 +342,8 @@ def update_game(game_id, data):
         game = get_game(game_id)
         if any(move["player"] not in players for move in game["moves"]):
             raise BadRequest("Keep players who have recorded moves so history remains consistent.")
+        if game["pending_roll"] and (title, rules, players) != (game["title"], game["rules"], game["players"]):
+            raise Conflict("Finish the pending dice roll before editing the session.")
         connection.execute("UPDATE games SET title = ?, rules = ?, players_json = ? WHERE id = ?",
                            (title, rules, json.dumps(players), game_id))
         connection.execute("UPDATE scenes SET turn_number = -1 WHERE game_id = ?", (game_id,))
