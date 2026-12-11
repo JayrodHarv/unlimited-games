@@ -1,11 +1,7 @@
 """Generate and persist the current scene independently of turn processing."""
 import base64
-import csv
-import io
 import json
 import os
-import re
-import subprocess
 import threading
 from urllib.request import Request, urlopen
 from urllib.error import URLError
@@ -18,17 +14,6 @@ from .game_service import get_game
 _in_progress = set()
 _guard = threading.Lock()
 _image_size_limit = 9_000_000
-
-
-def scene_has_text(image):
-    _, encoded = image.split(",", 1)
-    result = subprocess.run(
-        ["tesseract", "stdin", "stdout", "-l", "eng", "--psm", "11", "tsv"],
-        input=base64.b64decode(encoded, validate=True),
-        capture_output=True, check=True, timeout=10,
-    )
-    words = csv.DictReader(io.StringIO(result.stdout.decode("utf-8")), delimiter="\t", quoting=csv.QUOTE_NONE)
-    return any(float(word["conf"]) >= 65 and re.search(r"[A-Za-z0-9]{2,}", word["text"]) for word in words)
 
 
 def scene_history(game_id):
@@ -147,12 +132,7 @@ def generate_scene_image(game_id, description, reference_image_id=None):
         if status == 429:
             raise BadGateway("fal.ai rate-limited the image request. Please try again shortly.") from None
         raise BadGateway("Could not generate the scene image. Please try again.") from None
-    try:
-        has_text = scene_has_text(image)
-    except (OSError, ValueError, subprocess.SubprocessError):
-        current_app.logger.warning("Scene text check failed for game %s", game_id)
-        raise BadGateway("Could not check the scene image for text. Please try again.") from None
-    return None if has_text else image
+    return image
 
 
 def update_scene(game_id, retry=False, turn=None):
@@ -182,15 +162,7 @@ def update_scene(game_id, retry=False, turn=None):
         image_id = previous["image_id"] if previous else None
         image = None
         if replacing or not previous or scene["changed"]:
-            for _ in range(2):
-                image = generate_scene_image(game_id, scene["description"], image_id)
-                if image is not None:
-                    break
-            if image is None:
-                if replacing or previous is None:
-                    raise BadGateway("Both generated images contained readable text. Retry to generate a new image.")
-                current_app.logger.info("Reusing the previous image after text was detected for game %s, turn %s",
-                                        game_id, missing)
+            image = generate_scene_image(game_id, scene["description"], image_id)
         connection = get_db()
         with connection:
             connection.execute("BEGIN IMMEDIATE")

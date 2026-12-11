@@ -38,10 +38,6 @@ Set `FAL_KEY` in the root `.env` file to enable scene images via fal.ai
 FLUX.2 Turbo by default. To use Pro, add `FAL_IMAGE_MODEL=fal-ai/flux-2-pro`
 to `.env` and run `docker compose up -d` to apply the setting. New scenes use
 a simple 2D illustration style at 704 × 528 pixels.
-New images are checked for readable text before saving. If both attempts contain
-text, the turn reuses the previous image. For an opening scene with no previous
-image, use the retry button. For a non-Docker setup, install Tesseract
-with its English language data to enable the same check.
 Rebuild the container after changing the key. A separate scene request
 runs after accepted turns; it uses the game history to decide whether visible
 characters or surroundings changed. The previous image remains visible while a
