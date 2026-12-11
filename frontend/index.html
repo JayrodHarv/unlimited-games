@@ -63,7 +63,7 @@
       <button id="save-idea" type="button">Approve &amp; save idea</button>
       <form id="start-form" hidden>
         <h2>Start a play session</h2>
-        <label for="players">Players (one per line)</label><textarea id="players" rows="3" placeholder="Ada&#10;Lin" required></textarea>
+        <label for="players">Your name</label><input id="players" maxlength="80" placeholder="Ada" required>
         <button type="submit">Play a new instance</button>
       </form>
     </section>
@@ -97,7 +97,7 @@
             <form id="move-form">
               <h2 id="turn-heading">Turn <span id="turn-number">1</span></h2>
               <div id="move-inputs">
-                <label for="player">Player taking this turn</label><select id="player"></select>
+                <div id="player-picker"><label for="player">Player taking this turn</label><select id="player"></select></div>
                 <label for="action">Move</label>
                 <textarea id="action" rows="2" maxlength="5000" placeholder="What does this player do?" required></textarea>
                 <button type="submit">Submit move</button>
@@ -112,9 +112,35 @@
               </div>
               <p id="move-status" class="note play-status preserve" role="status"></p>
             </form>
+            <div id="npc-dialogue-box" hidden>
+              <div class="npc-dialogue-header">
+                <div>
+                  <p class="eyebrow">In conversation · Between turns</p>
+                  <h2 id="npc-dialogue-heading"></h2>
+                </div>
+                <button type="button" id="end-conversation">End conversation</button>
+              </div>
+              <p id="npc-messages-empty" class="note">Ask a question or start the conversation below.</p>
+              <div id="npc-messages" class="npc-messages" role="log" aria-live="polite"></div>
+              <form id="npc-message-form">
+                <label for="npc-message-input">Your message</label>
+                <textarea id="npc-message-input" rows="2" maxlength="2000" placeholder="Ask a question, press for details, or respond…" required></textarea>
+                <button type="submit" id="send-npc-message">Send</button>
+              </form>
+              <p id="npc-chat-status" class="note play-status preserve" role="status"></p>
+            </div>
             <div id="game-result" hidden>
               <button type="button" id="view-game-result">View game result</button>
             </div>
+          </section>
+          <section id="npc-talk-panel" class="npc-talk-panel" aria-labelledby="npc-talk-heading" hidden>
+            <h2 id="npc-talk-heading">Talk to an NPC</h2>
+            <p class="note">Communicate back and forth with characters at your location between turns without consuming a turn.</p>
+            <div id="npc-player-picker"><label for="npc-player">Speaking as</label><select id="npc-player"></select></div>
+            <p id="npc-player-location" class="note npc-location-badge" hidden></p>
+            <div id="npc-suggestions" class="npc-suggestions"></div>
+            <p id="npc-suggestions-status" class="note" role="status" hidden></p>
+            <p id="npc-start-status" class="note play-status preserve" role="status"></p>
           </section>
         </div>
         <aside class="play-sidebar" aria-label="Session reference and journal">
@@ -135,6 +161,11 @@
             <ul id="game-notes" role="list"></ul>
           </section>
           <div class="session-reference">
+            <details id="conversations-panel">
+              <summary>NPC conversations (<span id="conversations-count">0</span>)</summary>
+              <p id="conversations-empty" class="note">No NPC conversations yet.</p>
+              <ol id="past-conversations"></ol>
+            </details>
             <details id="history-panel">
               <summary>Move history</summary>
               <p id="moves-empty" class="note">No moves recorded yet.</p>

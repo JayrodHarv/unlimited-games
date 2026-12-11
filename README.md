@@ -15,8 +15,11 @@ and separate move histories. Revising a saved idea produces a new draft; the
 saved version remains available until you approve the new version as another idea.
 Drafts stay in the current page until saved; reloading discards unsaved work.
 
-An AI referee checks proposed moves against the rules and history. A separate AI
-call narrates the result based on that ruling. Accepted moves
+An AI referee checks proposed moves against the rules and history. On accepted
+turns, Google Gemini plays all non-player characters (NPCs) in character, and a
+separate OpenAI narrator call describes the scene around those NPC responses.
+If Gemini is unavailable or fails, the turn falls back to narrator-only output
+and records a warning in the `dev_logs` table. Accepted moves
 save a player-facing response, the ruling and state summary; rejected moves leave history unchanged. AI
 rulings can be imperfect, especially when the rules are ambiguous. The referee may infer
 ordinary setting details that have not yet appeared and favors reasonable investigative
@@ -68,6 +71,12 @@ selected preferences, and the current design for revisions are sent to OpenAI.
 Refereeing and narration also send the session rules, player names, move history
 and proposed move. Set `OPENAI_NARRATOR_MODEL` to use a different model for
 narration; otherwise it uses `OPENAI_MODEL`.
+
+Set `GEMINI_API_KEY` in `.env` (and optionally `GEMINI_MODEL`, default
+`gemini-2.5-flash`) to enable the separate Gemini NPC actor on accepted turns.
+If `GEMINI_API_KEY` is missing or the Gemini call fails, turns log a dev-side
+warning to the server logger and SQLite `dev_logs` table and fall back to the
+narrator-only OpenAI call.
 
 ### Spoken narration
 

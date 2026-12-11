@@ -70,6 +70,26 @@ def game_status(game_id):
     return jsonify(game_service.refresh_game_status(game_id))
 
 
+@api.post("/games/<int:game_id>/npcs")
+def game_npcs(game_id):
+    return jsonify(game_service.refresh_game_npcs(game_id))
+
+
+@api.post("/games/<int:game_id>/conversations")
+def start_conversation(game_id):
+    return jsonify(game_service.start_conversation(game_id, body())), 201
+
+
+@api.post("/games/<int:game_id>/conversations/<int:conversation_id>/messages")
+def send_conversation_message(game_id, conversation_id):
+    return jsonify(game_service.send_conversation_message(game_id, conversation_id, body())), 201
+
+
+@api.post("/games/<int:game_id>/conversations/<int:conversation_id>/end")
+def end_conversation(game_id, conversation_id):
+    return jsonify(game_service.end_conversation(game_id, conversation_id))
+
+
 @api.post("/games/<int:game_id>/notes")
 def add_note(game_id):
     return jsonify(notes=game_service.add_note(game_id, body())), 201

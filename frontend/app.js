@@ -9,6 +9,56 @@ let sceneRequest = 0;
 let displayedScenes = [];
 let sceneNeedsRetry = false;
 let narrationRequest = 0;
+let npcLocationState = null;
+
+const UNKNOWN_LOCATIONS = new Set(["", "unknown", "unspecified", "none", "n/a"]);
+
+function normalizeLocation(location) {
+  if (typeof location !== "string") return "";
+  return location
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .replace(/^(?:in|at|inside|near)\s+/, "")
+    .replace(/^(?:the|a|an)\s+/, "")
+    .replace(/[.,!?;:]+$/, "")
+    .trim();
+}
+
+function isKnownLocation(location) {
+  return !UNKNOWN_LOCATIONS.has(normalizeLocation(location));
+}
+
+function sameLocation(locA, locB) {
+  const normA = normalizeLocation(locA);
+  const normB = normalizeLocation(locB);
+  if (UNKNOWN_LOCATIONS.has(normA) || UNKNOWN_LOCATIONS.has(normB)) return false;
+  return normA === normB;
+}
+
+function isNpcAtPlayerLocation(playerLoc, npcLoc) {
+  if (!isKnownLocation(playerLoc) && !isKnownLocation(npcLoc)) return true;
+  return sameLocation(playerLoc, npcLoc);
+}
+
+function normalizeNpcName(name) {
+  return String(name || "")
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .replace(/^(?:the|a|an)\s+/, "")
+    .trim();
+}
+
+function isNpcTalkableForPlayer(npcName, playerName) {
+  if (!npcLocationState) return true;
+  const playerLoc = npcLocationState.player_locations?.[playerName] || "Unknown";
+  const targetNorm = normalizeNpcName(npcName);
+  const matched = (npcLocationState.npcs || []).find((npc) => normalizeNpcName(npc.name) === targetNorm);
+  if (matched) return isNpcAtPlayerLocation(playerLoc, matched.location);
+  if (isKnownLocation(playerLoc) && (npcLocationState.npcs || []).length) return false;
+  return true;
+}
 
 function showView(id) {
   if (id !== "active-game" && !$("active-game").hidden) resetNarrationPlayer();
@@ -275,10 +325,28 @@ function showPendingRoll(pending) {
   $("roll-dice").textContent = pending.result ? "Resolve move" : "Roll dice";
 }
 
+function renderPlayerRoster(game) {
+  $("player-roster").replaceChildren(...game.players.map((name) => {
+    const player = document.createElement("li");
+    const loc = npcLocationState?.player_locations?.[name];
+    player.textContent = isKnownLocation(loc) ? `${name} · ${loc}` : name;
+    return player;
+  }));
+}
+
 function renderGame(game, focusTitle = false, staged = null) {
   const changedGame = activeGame?.id !== game.id;
+  const changedTurn = (activeGame?.moves.at(-1)?.turn_number ?? 0) !== (game.moves.at(-1)?.turn_number ?? 0);
   const opening = changedGame || $("active-game").hidden;
   const selectedPlayer = $("player").value;
+  const selectedNpcPlayer = $("npc-player").value;
+  if (changedGame || changedTurn || activeGame.title !== game.title || activeGame.rules !== game.rules
+      || JSON.stringify(activeGame.players) !== JSON.stringify(game.players)) {
+    npcLocationState = null;
+    $("npc-suggestions").replaceChildren();
+    $("npc-suggestions-status").hidden = true;
+    $("npc-player-location").hidden = true;
+  }
   if (changedGame || activeGame.title !== game.title || activeGame.rules !== game.rules
       || JSON.stringify(activeGame.players) !== JSON.stringify(game.players)) {
     $("game-status").hidden = true;
@@ -297,29 +365,36 @@ function renderGame(game, focusTitle = false, staged = null) {
     $("scene-retry").hidden = true;
     $("rules-panel").open = false;
     $("history-panel").open = true;
+    $("conversations-panel").open = false;
     $("action").value = "";
     $("note-text").value = "";
     $("move-status").textContent = "";
     $("note-status").textContent = "";
+    $("npc-message-input").value = "";
+    $("npc-chat-status").textContent = "";
+    $("npc-start-status").textContent = "";
   }
   $("session-label").textContent = `Session #${game.id}`;
   $("game-title").textContent = game.title;
   $("game-controls").replaceChildren(...managementButtons("game", game));
   $("game-rules").textContent = game.rules;
-  $("player-roster").replaceChildren(...game.players.map((name) => {
-    const player = document.createElement("li");
-    player.textContent = name;
-    return player;
-  }));
-  $("player").replaceChildren(...game.players.map((name) => {
+  renderPlayerRoster(game);
+  const playerOptions = () => game.players.map((name) => {
     const option = document.createElement("option");
     option.value = name;
     option.textContent = name;
     return option;
-  }));
+  });
+  $("player").replaceChildren(...playerOptions());
+  $("npc-player").replaceChildren(...playerOptions());
   // Preserve the player's choice during updates to the same session.
   if (!changedGame && game.players.includes(selectedPlayer)) $("player").value = selectedPlayer;
+  if (!changedGame && game.players.includes(selectedNpcPlayer)) $("npc-player").value = selectedNpcPlayer;
+  else $("npc-player").value = $("player").value;
+  $("player-picker").hidden = game.players.length <= 1;
+  $("npc-player-picker").hidden = game.players.length <= 1;
 
+  const activeConv = game.active_conversation;
   $("turn-narration").hidden = !latest?.referee_response?.trim();
   $("turn-number").textContent = (latest?.turn_number ?? 0) + 1;
   $("latest-label").hidden = !latest;
@@ -328,10 +403,14 @@ function renderGame(game, focusTitle = false, staged = null) {
   $("latest-roll").hidden = !latest?.dice_roll;
   $("latest-roll").textContent = latest?.dice_roll ? diceSummary(latest.dice_roll) : "";
   $("latest-action").textContent = latest?.referee_response || latest?.action || "Open the rules to get set up, then submit the first move.";
-  $("move-form").hidden = Boolean(game.outcome);
+  $("move-form").hidden = Boolean(game.outcome || activeConv);
+  $("npc-dialogue-box").hidden = Boolean(game.outcome || !activeConv);
+  $("npc-talk-panel").hidden = Boolean(game.outcome || game.pending_roll || activeConv);
   $("game-result").hidden = !game.outcome;
   $("view-game-result").textContent = game.outcome === "victory" ? "View victory" : "View defeat";
   showPendingRoll(game.pending_roll);
+  renderActiveConversation(activeConv);
+  renderConversationHistory(game);
   $("moves-empty").hidden = Boolean(latest);
   $("moves").replaceChildren(...game.moves.map((move) => {
     const item = document.createElement("li");
@@ -380,6 +459,7 @@ function renderGame(game, focusTitle = false, staged = null) {
     refreshGameStatus(game);
     refreshScene(game.id);
   }
+  refreshKnownNpcs(game);
   localStorage.setItem("activeGameId", String(game.id));
   if (opening && focusTitle) focusView("active-game");
   if (game.outcome) showGameOver();
@@ -438,6 +518,166 @@ function showGameStatus(status) {
   const progress = $("game-status-progress");
   progress.hidden = status.current || !items.length;
   progress.textContent = "Showing the last saved status.";
+}
+
+function renderActiveConversation(conv) {
+  const container = $("npc-messages");
+  if (!conv) {
+    container.replaceChildren();
+    return;
+  }
+  const where = isKnownLocation(conv.location) ? ` · ${conv.location}` : "";
+  $("npc-dialogue-heading").textContent = `${conv.npc_name} · speaking as ${conv.player}${where}`;
+  $("npc-messages-empty").hidden = Boolean(conv.messages.length);
+  container.replaceChildren(...conv.messages.map((msg) => {
+    const bubble = document.createElement("div");
+    bubble.className = `npc-bubble ${msg.sender_type === "player" ? "is-player" : "is-npc"}`;
+    const speaker = document.createElement("strong");
+    speaker.className = "npc-bubble-speaker";
+    speaker.textContent = msg.sender_name;
+    const text = document.createElement("p");
+    text.className = "preserve";
+    text.textContent = msg.content;
+    bubble.append(speaker, text);
+    return bubble;
+  }));
+  container.scrollTop = container.scrollHeight;
+}
+
+function renderConversationHistory(game) {
+  if (!game) return;
+  const ended = (game.conversations || []).filter((conv) => conv.status === "ended");
+  $("conversations-count").textContent = String(ended.length);
+  $("conversations-empty").hidden = Boolean(ended.length);
+  const canTalk = !game.outcome && !game.active_conversation && !game.pending_roll;
+  const currentPlayer = $("npc-player").value;
+  $("past-conversations").replaceChildren(...ended.map((conv) => {
+    const item = document.createElement("li");
+    const heading = document.createElement("strong");
+    const when = conv.after_turn === 0 ? "Before Turn 1" : `After Turn ${conv.after_turn}`;
+    const where = isKnownLocation(conv.location) ? ` · ${conv.location}` : "";
+    heading.textContent = `${when}${where} · ${conv.player} & ${conv.npc_name}`;
+    item.append(heading);
+    if (!conv.messages.length) {
+      const empty = document.createElement("p");
+      empty.className = "note";
+      empty.textContent = "No messages exchanged.";
+      item.append(empty);
+    } else {
+      const list = document.createElement("ul");
+      list.className = "npc-transcript";
+      list.append(...conv.messages.map((msg) => {
+        const line = document.createElement("li");
+        const speaker = document.createElement("strong");
+        speaker.textContent = `${msg.sender_name}: `;
+        const content = document.createElement("span");
+        content.className = "preserve";
+        content.textContent = msg.content;
+        line.append(speaker, content);
+        return line;
+      }));
+      item.append(list);
+    }
+    if (canTalk && isNpcTalkableForPlayer(conv.npc_name, currentPlayer)) {
+      const talkAgain = document.createElement("button");
+      talkAgain.type = "button";
+      talkAgain.className = "talk-again-btn";
+      talkAgain.textContent = `Talk to ${conv.npc_name} again`;
+      talkAgain.disabled = busy;
+      talkAgain.addEventListener("click", () => startNpcConversation(conv.npc_name, currentPlayer, $("npc-start-status")));
+      item.append(talkAgain);
+    }
+    return item;
+  }));
+}
+
+function renderNpcSuggestions() {
+  const container = $("npc-suggestions");
+  const status = $("npc-suggestions-status");
+  const locationBadge = $("npc-player-location");
+  if (!npcLocationState || !activeGame) {
+    container.replaceChildren();
+    locationBadge.hidden = true;
+    return;
+  }
+  const selectedPlayer = $("npc-player").value;
+  const playerLoc = npcLocationState.player_locations?.[selectedPlayer] || "Unknown";
+  if (isKnownLocation(playerLoc)) {
+    locationBadge.textContent = `${selectedPlayer}’s location: ${playerLoc}`;
+    locationBadge.hidden = false;
+  } else {
+    locationBadge.hidden = true;
+  }
+
+  const talkable = (npcLocationState.npcs || []).filter((npc) =>
+    isNpcAtPlayerLocation(playerLoc, npc.location)
+  );
+  container.replaceChildren(...talkable.map(({ name, role }) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "npc-chip";
+    button.disabled = busy;
+    if (role) button.title = role;
+    const label = document.createElement("span");
+    label.className = "npc-chip-name";
+    label.textContent = name;
+    button.append(label);
+    if (role) {
+      const meta = document.createElement("span");
+      meta.className = "npc-chip-role";
+      meta.textContent = role;
+      button.append(meta);
+    }
+    button.addEventListener("click", () => startNpcConversation(name, $("npc-player").value, $("npc-start-status")));
+    return button;
+  }));
+
+  if (talkable.length) {
+    status.textContent = "";
+    status.hidden = true;
+  } else {
+    status.textContent = isKnownLocation(playerLoc)
+      ? `No NPCs are currently at ${playerLoc}.`
+      : "No NPCs are available to talk to here yet.";
+    status.hidden = false;
+  }
+}
+
+async function refreshKnownNpcs(game) {
+  const status = $("npc-suggestions-status");
+  if (!$("npc-suggestions").children.length) {
+    status.textContent = "Checking locations and NPCs…";
+    status.hidden = false;
+  }
+  try {
+    const result = await api(`/games/${game.id}/npcs`, {});
+    if (activeGame !== game) return;
+    npcLocationState = result;
+    renderPlayerRoster(game);
+    renderNpcSuggestions();
+    renderConversationHistory(game);
+  } catch {
+    if (activeGame === game) {
+      status.textContent = "Could not load NPCs for this location.";
+      status.hidden = false;
+    }
+  }
+}
+
+async function startNpcConversation(npcName, playerName, statusEl = $("npc-start-status")) {
+  if (!activeGame || activeGame.outcome || activeGame.pending_roll || activeGame.active_conversation) return;
+  await perform(async () => {
+    const cleanName = npcName.trim();
+    statusEl.textContent = `Approaching ${cleanName}…`;
+    const result = await api(`/games/${activeGame.id}/conversations`, {
+      player: playerName,
+      npc_name: cleanName,
+    });
+    statusEl.textContent = "";
+    renderGame(result.game);
+    $("npc-chat-status").textContent = "";
+    $("npc-message-input").focus({ preventScroll: true });
+  }, statusEl);
 }
 
 function renderNotes(notes) {
@@ -595,20 +835,21 @@ function openEditor(kind, item) {
   $("edit-heading").textContent = kind === "idea" ? "Edit saved game idea" : "Edit play session";
   $("edit-note").textContent = kind === "idea"
     ? "Changes apply to future sessions. Existing sessions keep their own rules."
-    : "Edit the title, rules, or players (one per line). Keep any players who have already recorded moves.";
-  const values = kind === "idea" ? item.idea : {title: item.title, rules: item.rules, players: item.players.join("\n")};
+    : "Edit the title, rules, or player name. Keep the player name if moves have already been recorded.";
+  const values = kind === "idea" ? item.idea : {title: item.title, rules: item.rules, players: item.players[0] || ""};
   $("edit-fields").replaceChildren(...Object.entries(values).map(([key, value]) => {
     const wrapper = document.createElement("div");
     const label = document.createElement("label");
     label.htmlFor = `edit-${key}`;
-    label.textContent = key === "title" ? "Title" : key === "players" ? "Players" : ideaFields[key];
-    const input = document.createElement(key === "title" ? "input" : "textarea");
+    label.textContent = key === "title" ? "Title" : key === "players" ? "Player name" : ideaFields[key];
+    const singleLine = key === "title" || key === "players";
+    const input = document.createElement(singleLine ? "input" : "textarea");
     input.id = `edit-${key}`;
     input.name = key;
     input.value = value;
     input.required = true;
-    if (key !== "players") input.maxLength = key === "title" ? 120 : kind === "idea" ? 1200 : 10000;
-    if (key !== "title") input.rows = 4;
+    input.maxLength = key === "players" ? 80 : key === "title" ? 120 : kind === "idea" ? 1200 : 10000;
+    if (!singleLine) input.rows = 4;
     wrapper.append(label, input);
     return wrapper;
   }));
@@ -621,7 +862,7 @@ $("edit-form").addEventListener("submit", (event) => {
   perform(async () => {
     const {kind, item} = editing;
     const values = Object.fromEntries(new FormData($("edit-form")));
-    if (kind === "game") values.players = values.players.split("\n").map((name) => name.trim()).filter(Boolean);
+    if (kind === "game") values.players = [values.players.trim()].filter(Boolean);
     try {
       const result = await api(`/${kind === "idea" ? "ideas" : "games"}/${item.id}`,
         kind === "idea" ? {idea: values} : values, "PUT");
@@ -670,14 +911,14 @@ $("save-idea").addEventListener("click", () => perform(async () => {
   const result = await api("/ideas", {idea: draft});
   renderIdea(result.idea, result.id);
   await loadIdeas();
-  $("message").textContent = "Idea saved. Add players to start a new session.";
+  $("message").textContent = "Idea saved. Enter your name to start a new session.";
 }));
 
 $("start-form").addEventListener("submit", (event) => {
   event.preventDefault();
   perform(async () => {
     const game = await api(`/ideas/${savedIdeaId}/instances`, {
-      players: $("players").value.split("\n").map((name) => name.trim()).filter(Boolean),
+      players: [$("players").value.trim()].filter(Boolean),
     });
     renderGame(game, true);
     await loadGames();
@@ -760,6 +1001,48 @@ $("note-form").addEventListener("submit", (event) => {
     if (input.value === text) input.value = "";
     $("note-status").textContent = "Note added.";
   }, $("note-status"));
+});
+
+$("npc-player").addEventListener("change", () => {
+  $("npc-start-status").textContent = "";
+  renderNpcSuggestions();
+  renderConversationHistory(activeGame);
+});
+
+$("npc-message-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const conv = activeGame?.active_conversation;
+  if (!conv || activeGame?.outcome) return;
+  perform(async () => {
+    const input = $("npc-message-input");
+    const message = input.value;
+    $("npc-chat-status").textContent = `Waiting for ${conv.npc_name}…`;
+    const result = await api(`/games/${activeGame.id}/conversations/${conv.id}/messages`, { message });
+    if (input.value === message) input.value = "";
+    $("npc-chat-status").textContent = "";
+    renderGame(result.game);
+    $("npc-message-input").focus({ preventScroll: true });
+  }, $("npc-chat-status"));
+});
+
+$("npc-message-input").addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+    event.preventDefault();
+    if (!busy) $("npc-message-form").requestSubmit();
+  }
+});
+
+$("end-conversation").addEventListener("click", () => {
+  const conv = activeGame?.active_conversation;
+  if (!conv) return;
+  perform(async () => {
+    $("npc-chat-status").textContent = "Ending conversation…";
+    const result = await api(`/games/${activeGame.id}/conversations/${conv.id}/end`, {});
+    $("npc-chat-status").textContent = "";
+    renderGame(result.game);
+    $("move-status").textContent = `Conversation with ${conv.npc_name} ended.`;
+    $("action").focus({ preventScroll: true });
+  }, $("npc-chat-status"));
 });
 
 perform(async () => {
