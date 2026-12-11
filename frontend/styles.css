@@ -84,10 +84,10 @@ dialog::backdrop { background: #0009; }
 #game-status { padding: 14px 18px; margin: 0; }
 #game-status h2 { margin: 0 0 6px; font-size: 1rem; }
 #game-status dl { margin: 0; }
-#game-status dl > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, auto); gap: 12px; padding: 5px 0; overflow-wrap: anywhere; }
+#game-status dl > div { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 12px; padding: 6px 0; }
 #game-status dl > div + div { border-top: 1px solid #303b4c; }
-#game-status dt { color: #b6c3d4; }
-#game-status dd { margin: 0; text-align: right; font-weight: 650; }
+#game-status dt { color: #b6c3d4; max-width: 100%; overflow-wrap: break-word; }
+#game-status dd { margin: 0; margin-left: auto; max-width: 100%; text-align: right; font-weight: 650; overflow-wrap: break-word; }
 #game-status-progress { margin: 5px 0 0; }
 .turn-panel { padding: 0; margin-bottom: 12px; overflow: hidden; }
 .turn-stage {
@@ -132,6 +132,42 @@ dialog::backdrop { background: #0009; }
 #moves { list-style: none; margin: 0; padding: 0; max-height: 60vh; overflow-y: auto; }
 #moves li:last-child { border-bottom: 0; }
 #moves strong { color: #a7e2c7; font-size: .85rem; }
+
+#npc-dialogue-box { padding: 18px 22px; }
+.npc-dialogue-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: start; gap: 12px; margin-bottom: 12px; }
+.npc-dialogue-header .eyebrow { margin: 0 0 4px; text-transform: uppercase; }
+.npc-dialogue-header h2 { margin: 0; font-size: 1.15rem; color: #e8edf5; overflow-wrap: anywhere; }
+#end-conversation { margin: 0; padding: 8px 13px; background: #efb3ad; color: #401b19; font-weight: 600; font-size: .88rem; }
+#end-conversation:hover { background: #ffc7c1; }
+.npc-messages { display: flex; flex-direction: column; gap: 10px; max-height: 360px; overflow-y: auto; padding: 12px; margin-bottom: 12px; border: 1px solid #303b4c; border-radius: 10px; background: #101722; }
+.npc-messages:empty { display: none; }
+.npc-bubble { max-width: 86%; padding: 10px 13px; border-radius: 10px; border: 1px solid #303b4c; }
+.npc-bubble.is-player { align-self: flex-end; background: #1f3340; border-color: #3b6070; }
+.npc-bubble.is-npc { align-self: flex-start; background: #1d2638; border-left: 3px solid #a7e2c7; }
+.npc-bubble-speaker { display: block; font-size: .78rem; color: #9bd5bd; margin-bottom: 4px; }
+.npc-bubble.is-player .npc-bubble-speaker { color: #b8d8f0; }
+.npc-bubble p { margin: 0; color: #e8edf5; font-size: .95rem; }
+#npc-message-form label { margin-top: 6px; }
+
+.npc-talk-panel { padding: 18px 22px; margin-bottom: 12px; }
+.npc-talk-panel h2 { margin: 0 0 4px; font-size: 1.1rem; color: #a7e2c7; }
+.npc-talk-panel > .note { margin: 0 0 12px; }
+.npc-location-badge { display: inline-block; padding: 4px 10px; border: 1px solid #394c60; border-radius: 999px; background: #192536; color: #cedeef; font-size: .82rem; }
+.npc-suggestions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.npc-suggestions:empty { display: none; }
+.npc-chip { margin: 0; padding: 8px 12px; text-align: left; background: #233044; color: #e8edf5; border: 1px solid #435168; border-radius: 8px; }
+.npc-chip:hover { background: #2e405a; border-color: #a7e2c7; }
+.npc-chip-name { display: block; font-weight: 600; font-size: .9rem; color: #a7e2c7; }
+.npc-chip-role { display: block; font-size: .78rem; color: #b6c3d4; margin-top: 2px; }
+
+#past-conversations { list-style: none; margin: 0; padding: 0; max-height: 50vh; overflow-y: auto; }
+#past-conversations > li:last-child { border-bottom: 0; }
+#past-conversations strong { color: #a7e2c7; font-size: .85rem; }
+.npc-transcript { list-style: none; margin: 6px 0 0; padding: 0; }
+.npc-transcript li { padding: 4px 0; border-bottom: 0; font-size: .88rem; color: #d6e0ee; }
+.npc-transcript strong { color: #b8d8f0; font-size: .85rem; }
+.talk-again-btn { margin-top: 8px; padding: 6px 10px; font-size: .8rem; background: #293549; color: #e8edf5; border: 1px solid #435168; }
+.talk-again-btn:hover { background: #354660; }
 
 .journal { padding: 18px; margin: 0; border-color: #465170; background: #1d2434; }
 .journal h2 { margin: 0; font-size: 1.15rem; }

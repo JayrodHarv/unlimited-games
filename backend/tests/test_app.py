@@ -1,3 +1,4 @@
+import contextlib
 import io
 import sqlite3
 import tempfile
@@ -71,14 +72,14 @@ class AppTest(unittest.TestCase):
 
     def create_game(self):
         response = self.client.post("/api/games", json={
-            "title": "Test game", "rules": "Take turns.", "players": ["Ada", "Lin"],
+            "title": "Test game", "rules": "Take turns.", "players": ["Ada"],
         })
         self.assertEqual(response.status_code, 201)
         return response.json
 
     def test_persistent_rules_and_ordered_moves(self):
         game = self.create_game()
-        for player, action in [("Ada", "Go north"), ("Lin", "Open door")]:
+        for player, action in [("Ada", "Go north"), ("Ada", "Open door")]:
             response = self.client.post(f"/api/games/{game['id']}/moves", json={
                 "player": player, "action": action,
             })
@@ -134,7 +135,7 @@ class AppTest(unittest.TestCase):
         self.assertEqual(result.json["game"]["moves"][0]["referee_response"], "A door opens.")
         provider.read.side_effect = [json.dumps({"choices": [{"finish_reason": "stop", "message": {"content": json.dumps(ruling)}}]}),
                                      json.dumps({"choices": [{"finish_reason": "stop", "message": {"content": json.dumps({"response": ""})}}]})]
-        self.assertEqual(self.client.post(url, json={"player": "Lin", "action": "Enter"}).status_code, 502)
+        self.assertEqual(self.client.post(url, json={"player": "Ada", "action": "Enter"}).status_code, 502)
         self.assertEqual(len(self.client.get(f"/api/games/{game['id']}").json["moves"]), 1)
 
     @patch("app.game_service.secrets.randbelow", side_effect=[2, 16, 4])
@@ -185,7 +186,7 @@ class AppTest(unittest.TestCase):
                                      "explanation": "You have a brass key.", "state": "Unchanged"}
         self.narrator.return_value = "You have a brass key."
         for question in ("How does initiative work?", "What items do I have?"):
-            response = self.client.post(base + "/moves", json={"player": "Lin", "action": question})
+            response = self.client.post(base + "/moves", json={"player": "Ada", "action": question})
             self.assertEqual(response.status_code, 200)
             self.assertTrue(response.json["ruling"]["accepted"])
             self.assertFalse(response.json["ruling"]["consumes_turn"])
@@ -193,7 +194,7 @@ class AppTest(unittest.TestCase):
             self.assertFalse(self.narrator.call_args.args[3]["consumes_turn"])
         self.referee.return_value = {"accepted": True, "consumes_turn": True,
                                      "explanation": "The key fits.", "state": "Unlocked"}
-        response = self.client.post(base + "/moves", json={"player": "Lin", "action": "Can I use the brass key to unlock the chest?"})
+        response = self.client.post(base + "/moves", json={"player": "Ada", "action": "Can I use the brass key to unlock the chest?"})
         self.assertEqual(response.status_code, 201)
         self.assertEqual([move["turn_number"] for move in response.json["game"]["moves"]], [1, 2])
 
@@ -234,7 +235,7 @@ class AppTest(unittest.TestCase):
         url = f"/api/games/{game['id']}"
         def edit_during_review(*args):
             other = self.app.test_client()
-            other.put(url, json={"title": "Changed", "rules": "New rules", "players": ["Ada", "Lin"]})
+            other.put(url, json={"title": "Changed", "rules": "New rules", "players": ["Ada"]})
             return {"accepted": True, "response": "The door opens.", "explanation": "Allowed", "state": "Moved"}
         self.referee.side_effect = edit_during_review
         response = self.client.post(url + "/moves", json={"player": "Ada", "action": "Move"})
@@ -294,7 +295,7 @@ class AppTest(unittest.TestCase):
             self.assertEqual(image.data, b"abc")
             restarted = create_app(self.path).test_client()
             self.assertEqual(restarted.get(url + "s").json["scenes"], history)
-            self.client.post(f"/api/games/{game['id']}/moves", json={"player": "Lin", "action": "Enter the study"})
+            self.client.post(f"/api/games/{game['id']}/moves", json={"player": "Ada", "action": "Enter the study"})
             describe.return_value = {"changed": True, "description": "A study"}
             has_text.side_effect = None
             has_text.return_value = True
@@ -328,7 +329,7 @@ class AppTest(unittest.TestCase):
         game = self.create_game()
         move_url = f"/api/games/{game['id']}/moves"
         self.client.post(move_url, json={"player": "Ada", "action": "Open door"})
-        self.client.post(move_url, json={"player": "Lin", "action": "Enter"})
+        self.client.post(move_url, json={"player": "Ada", "action": "Enter"})
         describe.return_value = {"changed": True, "description": "A scene"}
         fal = MagicMock()
         image_url = "https://example.com/scene.jpeg"
@@ -480,7 +481,8 @@ class AppTest(unittest.TestCase):
             self.assertEqual(connection.execute("SELECT COUNT(*) FROM game_status").fetchone()[0], 0)
 
     def test_validation_and_missing_game(self):
-        for payload in [[], {}, {"title": "X", "rules": "Y", "players": ["Ada", " Ada "]}]:
+        for payload in [[], {}, {"title": "X", "rules": "Y", "players": ["Ada", "Lin"]},
+                        {"title": "X", "rules": "Y", "players": ["Ada", " Ada "]}]:
             self.assertEqual(self.client.post("/api/games", json=payload).status_code, 400)
         self.assertEqual(self.client.get("/api/games/999").status_code, 404)
         self.assertEqual(self.client.post("/api/games/999/moves", json={"player": "Ada", "action": "Move"}).status_code, 404)
@@ -618,17 +620,21 @@ class AppTest(unittest.TestCase):
 
     def test_edit_and_delete_session_preserves_history_and_idea(self):
         saved = self.client.post("/api/ideas", json={"idea": self.idea()}).json
-        game = self.client.post(f"/api/ideas/{saved['id']}/instances", json={"players": ["Ada", "Lin"]}).json
+        self.assertEqual(
+            self.client.post(f"/api/ideas/{saved['id']}/instances", json={"players": ["Ada", "Lin"]}).status_code,
+            400,
+        )
+        game = self.client.post(f"/api/ideas/{saved['id']}/instances", json={"players": ["Ada"]}).json
         url = f"/api/games/{game['id']}"
         self.client.post(url + "/moves", json={"player": "Ada", "action": "Explore"})
-        changes = {"title": "Renamed session", "rules": "Updated rules", "players": ["Ada", "Sam"]}
+        changes = {"title": "Renamed session", "rules": "Updated rules", "players": ["Ada"]}
         response = self.client.put(url, json=changes)
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json["title"], changes["title"])
         self.assertEqual(response.json["moves"][0]["action"], "Explore")
-        for players in [["Sam"], ["Ada", "Ada"], []]:
+        for players in [["Sam"], ["Ada", "Sam"], ["Ada", "Ada"], []]:
             self.assertEqual(self.client.put(url, json={**changes, "players": players}).status_code, 400)
-        self.assertEqual(self.client.get(url).json["players"], ["Ada", "Sam"])
+        self.assertEqual(self.client.get(url).json["players"], ["Ada"])
         self.assertEqual(self.client.delete(url).status_code, 200)
         self.assertEqual(self.client.get(url).status_code, 404)
         self.assertEqual(len(self.client.get("/api/ideas").json["ideas"]), 1)
@@ -658,10 +664,425 @@ class AppTest(unittest.TestCase):
             self.assertEqual(self.client.post("/api/ideas/draft", json={"prompt": "Adventure"}).status_code, 503)
             urlopen.assert_not_called()
 
+    def test_gemini_npc_responses_combine_with_narrator_and_receive_private_solution(self):
+        secret = "The culprit was Rowan, who poisoned the tea to inherit the estate."
+        idea = {**self.idea(), "premise": "Investigate a murder at the estate.", "ending": secret}
+        with contextlib.closing(sqlite3.connect(self.path)) as connection:
+            with connection:
+                legacy_id = connection.execute(
+                    "INSERT INTO ideas (definition_json) VALUES (?)",
+                    (json.dumps(idea),),
+                ).lastrowid
+        game = self.client.post(f"/api/ideas/{legacy_id}/instances", json={"players": ["Ada"]}).json
+        mock_client = MagicMock()
+        mock_client.__enter__.return_value = mock_client
+        mock_client.models.generate_content.return_value = MagicMock(
+            text=json.dumps({"npcs": [{"speaker": "Caretaker", "dialogue": '"I never touched the tea."'}]})
+        )
+        with patch.dict("os.environ", {"GEMINI_API_KEY": "test-gemini-key", "GEMINI_MODEL": "gemini-2.5-flash"}):
+            with patch("google.genai.Client", return_value=mock_client) as client_cls:
+                response = self.client.post(f"/api/games/{game['id']}/moves",
+                                            json={"player": "Ada", "action": "Question the caretaker"})
+        self.assertEqual(response.status_code, 201)
+        client_cls.assert_called_once_with(api_key="test-gemini-key")
+        gen_kwargs = mock_client.models.generate_content.call_args.kwargs
+        self.assertEqual(gen_kwargs["model"], "gemini-2.5-flash")
+        gemini_payload = json.loads(gen_kwargs["contents"])
+        self.assertEqual(gemini_payload["private_solution"], secret)
+        self.assertNotIn("private_solution", self.narrator.call_args.args[0])
+        self.assertEqual(
+            self.narrator.call_args.kwargs["npc_responses"],
+            [{"speaker": "Caretaker", "dialogue": "I never touched the tea."}],
+        )
+        expected_text = 'The door opens.\n\nCaretaker: "I never touched the tea."'
+        self.assertEqual(response.json["ruling"]["response"], expected_text)
+        self.assertEqual(response.json["game"]["moves"][0]["referee_response"], expected_text)
+        with contextlib.closing(sqlite3.connect(self.path)) as connection:
+            self.assertEqual(connection.execute("SELECT COUNT(*) FROM dev_logs").fetchone()[0], 0)
+
+    def test_gemini_npc_skipped_on_rejected_and_clarification_moves(self):
+        game = self.create_game()
+        url = f"/api/games/{game['id']}/moves"
+        with patch.dict("os.environ", {"GEMINI_API_KEY": "test-gemini-key"}):
+            with patch("google.genai.Client") as client_cls:
+                self.referee.return_value = {"accepted": False, "explanation": "Locked", "state": "Unchanged"}
+                rejected = self.client.post(url, json={"player": "Ada", "action": "Walk through wall"})
+                self.assertEqual(rejected.status_code, 200)
+                self.referee.return_value = {
+                    "accepted": True, "consumes_turn": False,
+                    "explanation": "You have a key.", "state": "Unchanged",
+                }
+                clarification = self.client.post(url, json={"player": "Ada", "action": "What do I carry?"})
+                self.assertEqual(clarification.status_code, 200)
+        client_cls.assert_not_called()
+        self.assertNotIn("npc_responses", self.narrator.call_args.kwargs)
+        with contextlib.closing(sqlite3.connect(self.path)) as connection:
+            self.assertEqual(connection.execute("SELECT COUNT(*) FROM dev_logs").fetchone()[0], 0)
+
+    def test_gemini_npc_failure_logs_to_dev_logs_and_falls_back_to_narrator_only(self):
+        game = self.create_game()
+        url = f"/api/games/{game['id']}/moves"
+        mock_client = MagicMock()
+        mock_client.__enter__.return_value = mock_client
+        mock_client.models.generate_content.side_effect = RuntimeError("Gemini outage")
+        with patch.dict("os.environ", {"GEMINI_API_KEY": "test-gemini-key"}):
+            with patch("google.genai.Client", return_value=mock_client):
+                with self.assertLogs(self.app.logger, level="WARNING") as logs:
+                    first = self.client.post(url, json={"player": "Ada", "action": "Talk to guard"})
+        self.assertEqual(first.status_code, 201)
+        self.assertEqual(first.json["ruling"]["response"], "The door opens.")
+        self.assertNotIn("npc_responses", self.narrator.call_args.kwargs)
+        self.assertTrue(any("Gemini NPC call failed" in line for line in logs.output))
+
+        # Placeholder/missing key also falls back cleanly and records a dev_log entry.
+        with patch.dict("os.environ", {"GEMINI_API_KEY": "your_gemini_api_key_here"}):
+            second = self.client.post(url, json={"player": "Ada", "action": "Ask merchant"})
+        self.assertEqual(second.status_code, 201)
+        self.assertEqual(second.json["ruling"]["response"], "The door opens.")
+
+        # Invalid Gemini NPC output (e.g. speaking as a player character) also falls back and logs.
+        mock_client.models.generate_content.side_effect = None
+        mock_client.models.generate_content.return_value = MagicMock(
+            text=json.dumps({"npcs": [{"speaker": "Ada", "dialogue": "I am a player!"}]})
+        )
+        with patch.dict("os.environ", {"GEMINI_API_KEY": "test-gemini-key"}):
+            with patch("google.genai.Client", return_value=mock_client):
+                third = self.client.post(url, json={"player": "Ada", "action": "Check hallway"})
+        self.assertEqual(third.status_code, 201)
+        self.assertEqual(third.json["ruling"]["response"], "The door opens.")
+        with contextlib.closing(sqlite3.connect(self.path)) as connection:
+            rows = connection.execute(
+                "SELECT game_id, turn_number, source, level, message FROM dev_logs ORDER BY id"
+            ).fetchall()
+        self.assertEqual(len(rows), 3)
+        self.assertEqual(rows[0][:4], (game["id"], 1, "gemini_npc", "WARNING"))
+        self.assertIn("Gemini outage", rows[0][4])
+        self.assertEqual(rows[1][:4], (game["id"], 2, "gemini_npc", "WARNING"))
+        self.assertIn("GEMINI_API_KEY", rows[1][4])
+        self.assertEqual(rows[2][:4], (game["id"], 3, "gemini_npc", "WARNING"))
+        self.assertIn("invalid NPC speaker", rows[2][4])
+
+    @patch.dict("os.environ", {"OPENAI_API_KEY": "test-key", "GEMINI_API_KEY": "test-gemini-key"})
+    @patch("app.ai_client.urlopen")
+    def test_gemini_npc_prompt_passed_to_narrator_without_npc_speech_permission(self, urlopen):
+        self.narrator_patch.stop()
+        game = self.create_game()
+        provider = MagicMock()
+        urlopen.return_value.__enter__.return_value = provider
+        provider.read.return_value = json.dumps({
+            "choices": [{"finish_reason": "stop", "message": {"content": json.dumps({"response": "Rain patters outside."})}}]
+        })
+        mock_client = MagicMock()
+        mock_client.__enter__.return_value = mock_client
+        mock_client.models.generate_content.return_value = MagicMock(
+            text=json.dumps({"npcs": []})
+        )
+        with patch("google.genai.Client", return_value=mock_client):
+            result = self.client.post(f"/api/games/{game['id']}/moves", json={"player": "Ada", "action": "Listen"})
+        self.assertEqual(result.status_code, 201)
+        self.assertEqual(result.json["ruling"]["response"], "Rain patters outside.")
+        narrator_payload = json.loads(urlopen.call_args.args[0].data)
+        self.assertIn("no NPCs speak this turn", narrator_payload["messages"][0]["content"])
+
+    def test_between_turn_npc_conversations_persist_and_feed_future_turns(self):
+        secret = "The culprit was Rowan, who poisoned the tea."
+        idea = {**self.idea(), "premise": "Investigate a murder at the estate.", "ending": secret}
+        with contextlib.closing(sqlite3.connect(self.path)) as connection:
+            with connection:
+                legacy_id = connection.execute(
+                    "INSERT INTO ideas (definition_json) VALUES (?)",
+                    (json.dumps(idea),),
+                ).lastrowid
+        game = self.client.post(f"/api/ideas/{legacy_id}/instances", json={"players": ["Ada"]}).json
+        base = f"/api/games/{game['id']}"
+
+        # Turn 1
+        self.assertEqual(self.client.post(base + "/moves", json={"player": "Ada", "action": "Enter the foyer"}).status_code, 201)
+
+        # Start conversation with Caretaker between turn 1 and turn 2
+        started = self.client.post(base + "/conversations", json={"player": "Ada", "npc_name": "Caretaker"})
+        self.assertEqual(started.status_code, 201)
+        conv_id = started.json["conversation"]["id"]
+        self.assertEqual(started.json["conversation"]["after_turn"], 1)
+        self.assertEqual(started.json["conversation"]["status"], "active")
+        self.assertIsNotNone(started.json["game"]["active_conversation"])
+
+        # Cannot start another conversation or submit a move while one is active
+        self.assertEqual(
+            self.client.post(base + "/conversations", json={"player": "Ada", "npc_name": "Butler"}).status_code,
+            409,
+        )
+        self.assertEqual(
+            self.client.post(base + "/moves", json={"player": "Ada", "action": "Search kitchen"}).status_code,
+            409,
+        )
+
+        # Back-and-forth interrogation via Gemini
+        mock_client = MagicMock()
+        mock_client.__enter__.return_value = mock_client
+        mock_client.models.generate_content.side_effect = [
+            MagicMock(text=json.dumps({"dialogue": '"I was locking the greenhouse at midnight."'})),
+            MagicMock(text=json.dumps({"dialogue": "Nobody else had the spare key."})),
+        ]
+        with patch.dict("os.environ", {"GEMINI_API_KEY": "test-gemini-key", "GEMINI_MODEL": "gemini-2.5-flash"}):
+            with patch("google.genai.Client", return_value=mock_client):
+                first_msg = self.client.post(
+                    f"{base}/conversations/{conv_id}/messages",
+                    json={"message": "Where were you at midnight?"},
+                )
+                self.assertEqual(first_msg.status_code, 201)
+                self.assertEqual(first_msg.json["reply"], "I was locking the greenhouse at midnight.")
+                second_msg = self.client.post(
+                    f"{base}/conversations/{conv_id}/messages",
+                    json={"message": "Who else had a key?"},
+                )
+                self.assertEqual(second_msg.status_code, 201)
+                self.assertEqual(second_msg.json["reply"], "Nobody else had the spare key.")
+
+        # Second Gemini call received private_solution and first exchange in conversation history
+        second_payload = json.loads(mock_client.models.generate_content.call_args.kwargs["contents"])
+        self.assertEqual(second_payload["private_solution"], secret)
+        self.assertEqual(len(second_payload["conversation"]["messages"]), 2)
+        self.assertEqual(second_payload["player_message"], "Who else had a key?")
+        # Turns did not advance
+        self.assertEqual(len(second_msg.json["game"]["moves"]), 1)
+
+        # End conversation
+        ended = self.client.post(f"{base}/conversations/{conv_id}/end", json={})
+        self.assertEqual(ended.status_code, 200)
+        self.assertEqual(ended.json["conversation"]["status"], "ended")
+        self.assertIsNotNone(ended.json["conversation"]["ended_at"])
+        self.assertIsNone(ended.json["game"]["active_conversation"])
+
+        # Cannot send messages after ending
+        self.assertEqual(
+            self.client.post(f"{base}/conversations/{conv_id}/messages", json={"message": "One more thing"}).status_code,
+            409,
+        )
+
+        # Talk to a different NPC before taking Turn 2
+        other = self.client.post(base + "/conversations", json={"player": "Ada", "npc_name": "Lady Eleanor"})
+        self.assertEqual(other.status_code, 201)
+        other_id = other.json["conversation"]["id"]
+        mock_client.models.generate_content.side_effect = [
+            MagicMock(text=json.dumps({"dialogue": "I saw Rowan near the study."})),
+        ]
+        with patch.dict("os.environ", {"GEMINI_API_KEY": "test-gemini-key"}):
+            with patch("google.genai.Client", return_value=mock_client):
+                self.assertEqual(
+                    self.client.post(
+                        f"{base}/conversations/{other_id}/messages",
+                        json={"message": "Did you see anyone near the study?"},
+                    ).status_code,
+                    201,
+                )
+        self.assertEqual(self.client.post(f"{base}/conversations/{other_id}/end", json={}).status_code, 200)
+
+        # Persistence across restart
+        restarted = create_app(self.path).test_client()
+        persisted = restarted.get(base).json
+        self.assertEqual(len(persisted["conversations"]), 2)
+        self.assertEqual(len(persisted["conversations"][0]["messages"]), 4)
+        self.assertEqual(len(persisted["conversations"][1]["messages"]), 2)
+
+        # Turn 2 passes both conversations into referee context
+        turn2 = restarted.post(base + "/moves", json={"player": "Ada", "action": "Inspect the greenhouse"})
+        self.assertEqual(turn2.status_code, 201)
+        self.assertEqual(len(turn2.json["game"]["moves"]), 2)
+        referee_game_arg = self.referee.call_args.args[0]
+        self.assertEqual(len(referee_game_arg["conversations"]), 2)
+        self.assertEqual(referee_game_arg["conversations"][0]["npc_name"], "Caretaker")
+
+    @patch("app.ai_client.urlopen")
+    def test_npc_conversation_falls_back_to_openai_and_handles_missing_keys(self, urlopen):
+        game = self.create_game()
+        base = f"/api/games/{game['id']}"
+        conv = self.client.post(base + "/conversations", json={"player": "Ada", "npc_name": "Guard"}).json["conversation"]
+        msg_url = f"{base}/conversations/{conv['id']}/messages"
+
+        # Neither Gemini nor OpenAI configured -> 503 and no orphan message persisted
+        with patch.dict("os.environ", {"GEMINI_API_KEY": "", "OPENAI_API_KEY": ""}):
+            with self.assertLogs(self.app.logger, level="WARNING"):
+                missing = self.client.post(msg_url, json={"message": "Who goes there?"})
+        self.assertEqual(missing.status_code, 503)
+        self.assertEqual(self.client.get(base).json["active_conversation"]["messages"], [])
+
+        # Missing Gemini key falls back to OpenAI and logs to dev_logs
+        provider = MagicMock()
+        urlopen.return_value.__enter__.return_value = provider
+        provider.read.return_value = json.dumps({
+            "choices": [{"finish_reason": "stop", "message": {"content": json.dumps({"dialogue": "Halt, traveler."})}}]
+        })
+        with patch.dict("os.environ", {"GEMINI_API_KEY": "your_gemini_api_key_here", "OPENAI_API_KEY": "test-key"}):
+            with self.assertLogs(self.app.logger, level="WARNING"):
+                fallback = self.client.post(msg_url, json={"message": "What are you guarding?"})
+        self.assertEqual(fallback.status_code, 201)
+        self.assertEqual(fallback.json["reply"], "Halt, traveler.")
+        self.assertEqual(len(fallback.json["conversation"]["messages"]), 2)
+        with contextlib.closing(sqlite3.connect(self.path)) as connection:
+            logs = connection.execute("SELECT source, level FROM dev_logs ORDER BY id").fetchall()
+        self.assertEqual(logs[-1], ("gemini_npc_chat", "WARNING"))
+
+    def test_npc_conversation_validation_and_cascade_delete(self):
+        game = self.create_game()
+        base = f"/api/games/{game['id']}"
+        self.assertEqual(self.client.post(base + "/conversations", json={"player": "Unknown", "npc_name": "Guard"}).status_code, 400)
+        self.assertEqual(self.client.post(base + "/conversations", json={"player": "Ada", "npc_name": "ada"}).status_code, 400)
+        self.assertEqual(self.client.post(base + "/conversations", json={"player": "Ada", "npc_name": " "}).status_code, 400)
+        self.assertEqual(self.client.post("/api/games/999/conversations", json={"player": "Ada", "npc_name": "Guard"}).status_code, 404)
+
+        conv = self.client.post(base + "/conversations", json={"player": "Ada", "npc_name": "Guard"}).json["conversation"]
+        self.assertEqual(self.client.post(f"{base}/conversations/{conv['id']}/messages", json={"message": " "}).status_code, 400)
+        self.assertEqual(self.client.post(f"{base}/conversations/999/end", json={}).status_code, 404)
+        self.assertEqual(self.client.post(f"{base}/conversations/{conv['id']}/end", json={}).status_code, 200)
+
+        self.assertEqual(self.client.delete(base).status_code, 200)
+        with contextlib.closing(sqlite3.connect(self.path)) as connection:
+            self.assertEqual(connection.execute("SELECT COUNT(*) FROM npc_conversations").fetchone()[0], 0)
+            self.assertEqual(connection.execute("SELECT COUNT(*) FROM npc_messages").fetchone()[0], 0)
+            self.assertEqual(connection.execute("SELECT COUNT(*) FROM game_npcs").fetchone()[0], 0)
+
+    @patch("app.ai_client.urlopen")
+    def test_npc_discovery_caches_and_extracts_speakers_without_leaking_solution(self, urlopen):
+        secret = "Secret culprit is Butler."
+        idea = {**self.idea(), "premise": "A murder mystery.", "ending": secret}
+        with contextlib.closing(sqlite3.connect(self.path)) as connection:
+            with connection:
+                legacy_id = connection.execute(
+                    "INSERT INTO ideas (definition_json) VALUES (?)",
+                    (json.dumps(idea),),
+                ).lastrowid
+        game = self.client.post(f"/api/ideas/{legacy_id}/instances", json={"players": ["Ada"]}).json
+        base = f"/api/games/{game['id']}"
+
+        # Deterministic extraction from spoken NPC turn even without OPENAI_API_KEY
+        self.narrator.return_value = 'The door opens.\n\nCaretaker: "Who is there?"'
+        self.assertEqual(self.client.post(base + "/moves", json={"player": "Ada", "action": "Knock"}).status_code, 201)
+        with patch.dict("os.environ", {"OPENAI_API_KEY": ""}):
+            offline = self.client.post(base + "/npcs", json={})
+        self.assertEqual(offline.status_code, 200)
+        self.assertEqual([n["name"] for n in offline.json["npcs"]], ["Caretaker"])
+
+        # AI discovery runs once per turn, excludes private_solution, and caches result
+        provider = MagicMock()
+        urlopen.return_value.__enter__.return_value = provider
+        provider.read.return_value = json.dumps({
+            "choices": [{"finish_reason": "stop", "message": {"content": json.dumps({
+                "player_locations": {"Ada": "Foyer"},
+                "npcs": [
+                    {"name": "Lady Eleanor", "role": "Estate owner", "location": "Foyer"},
+                    {"name": "Ada", "role": "Player", "location": "Foyer"},
+                ],
+            })}}]
+        })
+        with patch.dict("os.environ", {"OPENAI_API_KEY": "test-key"}):
+            discovered = self.client.post(base + "/npcs", json={})
+            cached = self.client.post(base + "/npcs", json={})
+        self.assertEqual(discovered.status_code, 200)
+        self.assertEqual(urlopen.call_count, 1)
+        payload = json.loads(urlopen.call_args.args[0].data)["messages"][1]["content"]
+        self.assertNotIn(secret, payload)
+        self.assertEqual(discovered.json["player_locations"], {"Ada": "Foyer"})
+        names = [npc["name"] for npc in discovered.json["npcs"]]
+        self.assertEqual(names, ["Lady Eleanor", "Caretaker"])
+        self.assertEqual(discovered.json["npcs"][0]["location"], "Foyer")
+        self.assertEqual(cached.json["npcs"], discovered.json["npcs"])
+
+    @patch("app.ai_client.urlopen")
+    def test_npc_conversations_require_same_location_and_track_movement(self, urlopen):
+        game = self.create_game()
+        base = f"/api/games/{game['id']}"
+        provider = MagicMock()
+        urlopen.return_value.__enter__.return_value = provider
+
+        def set_locations(player_locs, npcs):
+            provider.read.return_value = json.dumps({
+                "choices": [{"finish_reason": "stop", "message": {"content": json.dumps({
+                    "player_locations": player_locs,
+                    "npcs": npcs,
+                })}}]
+            })
+
+        set_locations(
+            {"Ada": "the Foyer"},
+            [
+                {"name": "Lady Eleanor", "role": "Host", "location": "Foyer"},
+                {"name": "Caretaker", "role": "Groundskeeper", "location": "Greenhouse"},
+                {"name": "Butler", "role": "Staff", "location": "Kitchen"},
+            ],
+        )
+        with patch.dict("os.environ", {"OPENAI_API_KEY": "test-key"}):
+            state0 = self.client.post(base + "/npcs", json={}).json
+            self.assertEqual(state0["player_locations"], {"Ada": "the Foyer"})
+
+            # Ada in Foyer cannot talk to Caretaker (Greenhouse), Butler (Kitchen), or unknown NPC
+            blocked = self.client.post(base + "/conversations", json={"player": "Ada", "npc_name": "Caretaker"})
+            self.assertEqual(blocked.status_code, 409)
+            self.assertIn("Greenhouse", blocked.json["error"])
+            self.assertEqual(
+                self.client.post(base + "/conversations", json={"player": "Ada", "npc_name": "Butler"}).status_code,
+                409,
+            )
+            self.assertEqual(
+                self.client.post(base + "/conversations", json={"player": "Ada", "npc_name": "Stranger"}).status_code,
+                409,
+            )
+
+            # Ada CAN talk to Lady Eleanor (normalized "the Foyer" == "Foyer")
+            eleanor = self.client.post(base + "/conversations", json={"player": "Ada", "npc_name": "the Lady Eleanor"})
+            self.assertEqual(eleanor.status_code, 201)
+            self.assertEqual(eleanor.json["conversation"]["npc_name"], "Lady Eleanor")
+            self.assertEqual(eleanor.json["conversation"]["location"], "the Foyer")
+            self.assertEqual(
+                self.client.post(f"{base}/conversations/{eleanor.json['conversation']['id']}/end", json={}).status_code,
+                200,
+            )
+
+            # Ada moves to the Greenhouse on Turn 1
+            self.assertEqual(
+                self.client.post(base + "/moves", json={"player": "Ada", "action": "Walk to the greenhouse"}).status_code,
+                201,
+            )
+            set_locations(
+                {"Ada": "Greenhouse"},
+                [
+                    {"name": "Lady Eleanor", "role": "Host", "location": "Foyer"},
+                    {"name": "Caretaker", "role": "Groundskeeper", "location": "Greenhouse"},
+                    {"name": "Butler", "role": "Staff", "location": "Kitchen"},
+                ],
+            )
+            # Calling /conversations automatically refreshes stale turn-1 locations and passes previous_locations
+            caretaker = self.client.post(base + "/conversations", json={"player": "Ada", "npc_name": "Caretaker"})
+            self.assertEqual(caretaker.status_code, 201)
+            self.assertEqual(caretaker.json["conversation"]["location"], "Greenhouse")
+            discovery_payload = json.loads(urlopen.call_args.args[0].data)["messages"][1]["content"]
+            self.assertIn("previous_locations", discovery_payload)
+            self.assertEqual(
+                self.client.post(f"{base}/conversations/{caretaker.json['conversation']['id']}/end", json={}).status_code,
+                200,
+            )
+            # Ada is now in Greenhouse so Lady Eleanor in Foyer is no longer reachable
+            self.assertEqual(
+                self.client.post(base + "/conversations", json={"player": "Ada", "npc_name": "Lady Eleanor"}).status_code,
+                409,
+            )
+
     def test_frontend_and_health(self):
         for path in ["/", "/static/app.js", "/static/styles.css", "/api/health"]:
             response = self.client.get(path)
             self.assertEqual(response.status_code, 200)
+            if path == "/":
+                html = response.get_data(as_text=True)
+                self.assertIn('id="npc-dialogue-box"', html)
+                self.assertIn('id="end-conversation"', html)
+                self.assertIn("End conversation", html)
+                self.assertIn('id="npc-talk-panel"', html)
+                self.assertIn('id="npc-player-location"', html)
+                self.assertNotIn('id="npc-name"', html)
+                self.assertNotIn('id="npc-start-form"', html)
+            elif path == "/static/app.js":
+                js = response.get_data(as_text=True)
+                self.assertIn("isNpcAtPlayerLocation", js)
             response.close()
 
 

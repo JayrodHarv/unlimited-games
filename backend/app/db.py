@@ -36,6 +36,9 @@ def init_app(app):
                 connection.execute(f"ALTER TABLE moves ADD COLUMN {name} TEXT")
         if "dice_roll" not in columns:
             connection.execute("ALTER TABLE moves ADD COLUMN dice_roll TEXT")
+        conv_columns = {row["name"] for row in connection.execute("PRAGMA table_info(npc_conversations)")}
+        if "location" not in conv_columns:
+            connection.execute("ALTER TABLE npc_conversations ADD COLUMN location TEXT")
         # Preserve the latest scene created by earlier versions, once per session.
         connection.execute("INSERT INTO scene_images (game_id, description, image_data) "
                            "SELECT s.game_id, s.description, s.image_data FROM scenes s "
